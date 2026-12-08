@@ -1,0 +1,20 @@
+[project]
+name = "ragcore-sdk"
+version = "1.2.1"
+description = "Typed Python client for the RAGCore search/context/answers API"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+license = { text = "Proprietary" }
+authors = [{ name = "ITWorx" }]
+dependencies = [
+  "httpx>=0.28,<1",
+  "pydantic>=2.10,<3",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "ragcore_sdk"
+module-root = "src"

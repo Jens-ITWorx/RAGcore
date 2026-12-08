@@ -1,0 +1,71 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.mcp.json
+*.key
+*.pem
+*.p12
+*.pfx
+secrets/
+credentials/
+
+# Local agent execution state; retained agent definitions remain intentional
+.claude/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.pyright/
+*.egg-info/
+
+# Build, package and frontend output
+*.zip
+*.tar
+*.tar.gz
+/stitch_ragcore_control_plane/
+dist/
+!dist/README.md
+build/
+node_modules/
+.next/
+frontend/dist/
+frontend/node_modules/
+
+# IDE and OS
+.vscode/
+.idea/
+.vs/
+.DS_Store
+Thumbs.db
+
+# Runtime data, stores and diagnostics
+*.log
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal
+.state/
+postgres-data/
+qdrant-data/
+ollama-data/
+blobs/
+parsed/
+tmp/
+backups/local/
+artifacts/evidence/*
+!artifacts/evidence/.gitkeep
+artifacts/task-packets/
+uv.lock.tmp
+
+# DevRunbook pilot: real per-run bearer token + parsed-artifact scratch,
+# neither is meant to be committed (see examples/devrunbook/README.md).
+examples/devrunbook/ingested_manifest.json
+examples/devrunbook/.parsed/

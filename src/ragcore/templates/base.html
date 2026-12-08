@@ -1,0 +1,128 @@
+{% from "_components.html" import brand_mark %}
+<!doctype html>
+<html class="dark" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1326">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <title>{{ title }} · RAGCore</title>
+  {% include "_tailwind_head.html" %}
+</head>
+<body class="app-shell font-body-md text-body-md antialiased">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <aside id="sidenav" class="side-nav -translate-x-full md:translate-x-0" aria-label="RAGCore control plane">
+    <div class="side-nav__brand">
+      <a href="/admin/dashboard" class="product-lockup" aria-label="RAGCore dashboard">
+        {{ brand_mark("sm") }}
+        <span class="product-lockup__copy">
+          <strong>RAGCore</strong>
+          <span>Control plane</span>
+        </span>
+      </a>
+      {% if environment %}
+      <span class="environment-chip"><span aria-hidden="true"></span>{{ environment }}</span>
+      {% endif %}
+    </div>
+
+    <div class="side-nav__scroll">
+      <nav aria-label="Primary navigation">
+      {# Only implemented, safe and usable screens belong in this navigation. #}
+      {% for group_label, entries in [
+        ("Overview", [
+          ("dashboard", "/admin/dashboard", "Dashboard", "dashboard"),
+        ]),
+        ("Knowledge", [
+          ("spaces", "/admin/control/spaces", "Knowledge Spaces", "library_books"),
+          ("sources", "/admin/sources", "Sources", "hub"),
+          ("documents", "/admin/documents", "Documents", "description"),
+          ("jobs", "/admin/jobs", "Ingestion Jobs", "sync"),
+        ]),
+        ("Access", [
+          ("applications", "/admin/control/applications", "Applications", "apps"),
+          ("policies", "/admin/control/policies", "Policies", "policy"),
+        ]),
+        ("Quality", [
+          ("query-lab", "/admin/query-lab", "Query Lab", "science"),
+          ("profiles", "/admin/profiles", "Profile Activation", "tune"),
+        ]),
+        ("Operations", [
+          ("system", "/admin/system", "System Health", "monitor_heart"),
+        ]),
+      ] %}
+      <div class="side-nav__group">
+        <p class="side-nav__label" id="nav-group-{{ loop.index }}">{{ group_label }}</p>
+        <ul aria-labelledby="nav-group-{{ loop.index }}">
+          {% for key, href, label, matsym in entries %}
+          <li>
+            <a href="{{ href }}" data-nav-link{% if active_nav == key %} aria-current="page"{% endif %} class="side-nav__link{{ ' is-active' if active_nav == key else '' }}">
+              <span class="material-symbols-outlined" aria-hidden="true">{{ matsym }}</span>
+              <span>{{ label }}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+      </nav>
+    </div>
+
+    {% if principal %}
+    <div class="side-nav__account">
+      <div class="account-summary">
+        <span class="account-summary__avatar material-symbols-outlined" aria-hidden="true">account_circle</span>
+        <div>
+          <p>{{ principal_role_label }}</p>
+          <code title="{{ principal.id }}">{{ (principal.id | string)[:8] }}…</code>
+        </div>
+      </div>
+      {% if csrf_token %}
+      <form method="post" action="/auth/logout" data-csrf="{{ csrf_token }}">
+        <button type="submit" class="btn-ghost side-nav__signout">
+          <span class="material-symbols-outlined" aria-hidden="true">logout</span>
+          Sign out
+        </button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </aside>
+
+  <div id="nav-backdrop" data-nav-backdrop class="nav-backdrop hidden md:hidden"></div>
+
+  <div class="app-frame md:ml-64">
+    <header class="top-bar">
+      <button type="button" id="nav-toggle" data-nav-toggle aria-controls="sidenav" aria-expanded="false" class="top-bar__menu md:hidden" aria-label="Open navigation">
+        <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+      </button>
+
+      <div class="top-bar__context" data-shell-title="{{ title }}">
+        {% if breadcrumbs %}
+        <nav aria-label="Breadcrumb" class="breadcrumbs">
+          {% for label, url in breadcrumbs %}
+          {% if not loop.first %}<span aria-hidden="true">/</span>{% endif %}
+          {% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}<span aria-current="page">{{ label }}</span>{% endif %}
+          {% endfor %}
+        </nav>
+        {% else %}
+        <span class="top-bar__eyebrow">Workspace</span>
+        <strong>{{ title }}</strong>
+        {% endif %}
+      </div>
+
+      <div class="top-bar__meta" aria-label="Deployment context">
+        <span class="architecture-chip"><span class="material-symbols-outlined" aria-hidden="true">dns</span>Local-first</span>
+        {% if environment %}<span class="top-bar__environment">{{ environment }}</span>{% endif %}
+      </div>
+    </header>
+
+    <main id="main-content" class="app-main" tabindex="-1">
+      <div class="app-content">
+        {% block content %}{% endblock %}
+      </div>
+    </main>
+  </div>
+  <script src="/static/admin.js" defer></script>
+</body>
+</html>

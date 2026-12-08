@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% from "_page_header.html" import page_header %}
+{% from "_components.html" import badge %}
+{% block content %}
+{% call page_header(
+  "Knowledge operations",
+  "See how governed content moves from a source to retrievable evidence and a cited answer. Every number below comes from your current authorized scope.",
+  "Dashboard"
+) %}
+  <a href="/admin/sources" class="btn-ghost page-action"><span class="material-symbols-outlined" aria-hidden="true">add_circle</span>Manage sources</a>
+  <a href="/admin/query-lab" class="btn-primary page-action"><span class="material-symbols-outlined" aria-hidden="true">science</span>Open Query Lab</a>
+{% endcall %}
+
+<section class="lifecycle-panel" data-rag-lifecycle="source-to-answer" aria-labelledby="lifecycle-heading">
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">Live capability map</p>
+      <h2 id="lifecycle-heading">Source to grounded answer</h2>
+    </div>
+    <p>PostgreSQL remains authoritative; the retrieval index can be rebuilt.</p>
+  </div>
+
+  <div class="lifecycle-grid">
+    <a href="/admin/sources" class="lifecycle-step">
+      <span class="lifecycle-step__index">01</span>
+      <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">hub</span>
+      <span class="lifecycle-step__copy"><strong>Sources</strong><span>Register governed content and preserve its revision.</span></span>
+      <span class="lifecycle-step__action">Manage <span aria-hidden="true">↗</span></span>
+    </a>
+
+    <a href="/admin/jobs" class="lifecycle-step">
+      <span class="lifecycle-step__index">02</span>
+      <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">account_tree</span>
+      <span class="lifecycle-step__copy"><strong>Ingest</strong><span>Parse, secure, chunk and index through durable jobs.</span></span>
+      {% if job_summary %}
+      {% set active_jobs = job_summary["queued"] + job_summary["running"] + job_summary["retrying"] %}
+      <span class="lifecycle-step__signal{{ ' has-error' if job_summary['failed'] else '' }}">
+        {{ active_jobs }} active · {{ job_summary["failed"] }} failed
+      </span>
+      {% else %}
+      <span class="lifecycle-step__signal is-muted">Queue unavailable</span>
+      {% endif %}
+    </a>
+
+    <a href="/admin/query-lab" class="lifecycle-step">
+      <span class="lifecycle-step__index">03</span>
+      <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">manage_search</span>
+      <span class="lifecycle-step__copy"><strong>Retrieve</strong><span>Dense + sparse candidates with deterministic RRF fusion.</span></span>
+      <span class="lifecycle-step__action">Inspect <span aria-hidden="true">↗</span></span>
+    </a>
+
+    <a href="/admin/control/applications" class="lifecycle-step">
+      <span class="lifecycle-step__index">04</span>
+      <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">format_quote</span>
+      <span class="lifecycle-step__copy"><strong>Answer</strong><span>Grounded claims with versioned citations and explicit abstention.</span></span>
+      {% if applications.state in ["ok", "empty"] %}
+      <span class="lifecycle-step__signal">{{ applications.count }} {{ "application" if applications.count == 1 else "applications" }}</span>
+      {% else %}
+      <span class="lifecycle-step__signal is-muted">{{ "Restricted" if applications.state == "restricted" else "Unavailable" }}</span>
+      {% endif %}
+    </a>
+  </div>
+</section>
+
+<div class="dashboard-layout">
+  <section class="dashboard-main" aria-labelledby="workspace-heading">
+    <div class="section-heading section-heading--compact">
+      <div>
+        <p class="eyebrow">Authorized configuration</p>
+        <h2 id="workspace-heading">Workspace foundation</h2>
+      </div>
+    </div>
+
+    <div class="metric-grid">
+      <article class="metric-card" aria-labelledby="applications-card-heading">
+        <div class="metric-card__topline">
+          <span id="applications-card-heading">Applications</span>
+          <span class="material-symbols-outlined" aria-hidden="true">apps</span>
+        </div>
+        {% if applications.state == "restricted" %}
+        <p class="metric-card__message">You are not authorized to view applications.</p>
+        {% elif applications.state == "unavailable" %}
+        <p class="metric-card__message" role="status">Control-plane data is unavailable right now.</p>
+        {% else %}
+        <div class="metric-card__value"><strong>{{ applications.count }}</strong><p>{{ "registered application" if applications.count == 1 else "registered applications" }}</p></div>
+        {% if applications.preview %}<ul class="metric-card__preview">{% for name in applications.preview %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}
+        {% endif %}
+        <a href="/admin/control/applications" class="metric-card__link">View applications <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="metric-card" aria-labelledby="spaces-card-heading">
+        <div class="metric-card__topline">
+          <span id="spaces-card-heading">Knowledge spaces</span>
+          <span class="material-symbols-outlined" aria-hidden="true">library_books</span>
+        </div>
+        {% if spaces.state == "restricted" %}
+        <p class="metric-card__message">You are not authorized to view knowledge spaces.</p>
+        {% elif spaces.state == "unavailable" %}
+        <p class="metric-card__message" role="status">Control-plane data is unavailable right now.</p>
+        {% else %}
+        <div class="metric-card__value"><strong>{{ spaces.count }}</strong><p>{{ "knowledge space" if spaces.count == 1 else "knowledge spaces" }}</p></div>
+        {% if spaces.preview %}<ul class="metric-card__preview">{% for name in spaces.preview %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}
+        {% endif %}
+        <a href="/admin/control/spaces" class="metric-card__link">View spaces <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="metric-card" aria-labelledby="policies-card-heading">
+        <div class="metric-card__topline">
+          <span id="policies-card-heading">Policies</span>
+          <span class="material-symbols-outlined" aria-hidden="true">policy</span>
+        </div>
+        {% if policies.state == "restricted" %}
+        <p class="metric-card__message">You are not authorized to view policies.</p>
+        {% elif policies.state == "unavailable" %}
+        <p class="metric-card__message" role="status">Control-plane data is unavailable right now.</p>
+        {% else %}
+        <div class="metric-card__value"><strong>{{ policies.count }}</strong><p>{{ "policy" if policies.count == 1 else "policies" }}</p></div>
+        {% if policies.preview %}<ul class="metric-card__preview">{% for op in policies.preview %}<li>{{ op }}</li>{% endfor %}</ul>{% endif %}
+        {% endif %}
+        <a href="/admin/control/policies" class="metric-card__link">View policies <span aria-hidden="true">→</span></a>
+      </article>
+    </div>
+
+    <article class="activation-card" aria-labelledby="profiles-card-heading">
+      <div class="activation-card__header">
+        <div>
+          <p class="eyebrow">Derived index safety</p>
+          <h2 id="profiles-card-heading">Profile activation</h2>
+        </div>
+        <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+      </div>
+      {% if profile_state == "restricted" %}
+      <p class="panel-message">Restricted to platform administrators.</p>
+      {% elif profile_state == "unavailable" %}
+      <p class="panel-message" role="status">Profile activation is unavailable right now.</p>
+      {% elif profile_state == "empty" %}
+      <p class="panel-message" role="status">No profile activation decisions have been recorded yet.</p>
+      {% else %}
+      <div class="activation-decision">
+        <p>Candidate <code>{{ latest_decision.candidate_profile.index_collection_version }}</code> against baseline <code>{{ latest_decision.baseline_profile.index_collection_version }}</code></p>
+        <div>
+          {{ badge("Gate passed" if latest_decision.gate.passed else "Gate failed", "ok" if latest_decision.gate.passed else "error") }}
+          {% if latest_decision.rolled_back %}{{ badge("Rolled back", "neutral") }}
+          {% elif latest_decision.activated %}{{ badge("Activated", "ok") }}
+          {% else %}{{ badge("Rejected", "neutral") }}{% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% if is_platform_admin %}<a href="/admin/profiles" class="metric-card__link">View activation history <span aria-hidden="true">→</span></a>{% endif %}
+    </article>
+  </section>
+
+  <aside class="dashboard-rail" aria-label="Live operations">
+    <section class="operations-card" aria-labelledby="health-card-heading">
+      <div class="operations-card__header">
+        <div><p class="eyebrow">Runtime</p><h2 id="health-card-heading">System health</h2></div>
+        <a href="/admin/system">Details</a>
+      </div>
+      {% if system_health %}
+      <ul class="health-list">
+        {% for name, state, latency in system_health %}
+        <li>
+          <span class="health-list__name">{{ name }}</span>
+          {% if latency is not none %}<code>{{ "%.0f"|format(latency) }} ms</code>{% endif %}
+          {{ badge(state, "ok" if state == "Healthy" else "error") }}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="panel-message">Not instrumented in this deployment.</p>
+      {% endif %}
+    </section>
+
+    <section class="operations-card" aria-labelledby="ingestion-card-heading">
+      <div class="operations-card__header">
+        <div><p class="eyebrow">{{ job_scope }}</p><h2 id="ingestion-card-heading">Ingestion queue</h2></div>
+        <a href="/admin/jobs">View jobs</a>
+      </div>
+      {% if job_summary %}
+      <dl class="queue-grid">
+        {% for key, label in [("queued", "Queued"), ("running", "Running"), ("retrying", "Retrying"), ("succeeded", "Done"), ("failed", "Failed")] %}
+        <div class="{{ 'is-error' if key == 'failed' and job_summary[key] else '' }}"><dt>{{ label }}</dt><dd>{{ job_summary[key] }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% else %}
+      <p class="panel-message">Job store not reachable.</p>
+      {% endif %}
+    </section>
+
+    <section class="query-callout" aria-labelledby="query-lab-card-heading">
+      <span class="query-callout__icon material-symbols-outlined" aria-hidden="true">science</span>
+      <div>
+        <p class="eyebrow">Explain every result</p>
+        <h2 id="query-lab-card-heading">Query Lab</h2>
+        <p>Inspect authorization, dense and sparse candidates, RRF fusion, context assembly and answerability.</p>
+      </div>
+      <a href="/admin/query-lab" class="btn-primary page-action">Open Query Lab <span aria-hidden="true">→</span></a>
+    </section>
+
+    <section class="auth-posture" aria-labelledby="auth-card-heading">
+      <div><span class="material-symbols-outlined" aria-hidden="true">shield_lock</span><h2 id="auth-card-heading">Authentication</h2></div>
+      {% if oidc_configured %}
+      {{ badge("Configured", "ok") }}
+      <p>Signed-in users authenticate through the configured OIDC provider.</p>
+      {% else %}
+      {{ badge("Not configured", "neutral") }}
+      <p>No OIDC provider is configured for this deployment.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

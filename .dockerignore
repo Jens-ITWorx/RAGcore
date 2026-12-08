@@ -1,0 +1,72 @@
+# Build contexts must be reproducible and contain product inputs only.
+.git
+.gitignore
+.gitea
+.github
+.agents
+.codex
+.claude
+.vscode
+.idea
+.vs
+
+# Local state and caches
+.state
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+coverage.xml
+htmlcov
+.pyright
+
+# Local secrets and environment
+.env
+.env.*
+!.env.example
+.mcp.json
+*.key
+*.pem
+*.p12
+*.pfx
+secrets
+credentials
+
+# Build output and locally installed dependencies
+dist
+build
+**/node_modules
+**/*.egg-info
+sdk/typescript/dist
+frontend/dist
+coverage
+artifacts
+plans
+CURRENT_STATE.md
+CODEX_START_HERE.md
+CODEX_START_PROMPT.md
+IMPLEMENT.md
+PLANS.md
+VALIDATION_REPORT.md
+
+# Runtime data and backups
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+postgres-data
+qdrant-data
+ollama-data
+blobs
+parsed
+tmp
+backups
+
+# Local example-pilot artifacts: seeded per environment, never part of a build
+examples/devrunbook/ingested_manifest.json
+examples/devrunbook/.parsed

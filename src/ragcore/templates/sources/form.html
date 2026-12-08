@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% from "_page_header.html" import page_header %}
+{% from "_components.html" import field %}
+{% block content %}
+{{ page_header(title, "A source is a connector-backed origin of documents for one knowledge space. Folder and Git sources are read by the worker from paths available inside its container; nothing here stores credentials.") }}
+
+<div class="glass-panel rounded-lg max-w-3xl mx-auto overflow-hidden">
+  <form method="post" action="{{ '/admin/sources/' ~ source_id ~ '/edit' if source_id else '/admin/sources' }}" class="p-lg flex flex-col gap-lg" data-source-form>
+    {% if form_error %}
+    <p role="alert" class="text-body-md font-body-md text-error bg-error-container/20 border-l-4 border-error rounded-DEFAULT p-md">{{ form_error }}</p>
+    {% endif %}
+
+    {% call field("name", "Name", "A human-readable name shown everywhere a citation or document refers to this source.") %}
+      <input id="name" name="name" required minlength="1" maxlength="120" value="{{ values.get('name', '') }}" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
+    {% endcall %}
+
+    {% if source_id %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+      {% call field("kind_readonly", "Type") %}
+        <input id="kind_readonly" value="{{ values.get('kind', '') }}" readonly class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md opacity-70">
+      {% endcall %}
+      {% call field("space_readonly", "Knowledge space") %}
+        {% set names = dict(spaces) %}
+        <input id="space_readonly" value="{{ names.get(values.get('space_id', '') | string, values.get('space_id', '')) }}" readonly class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md opacity-70">
+      {% endcall %}
+    </div>
+    {% else %}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+      {% call field("kind", "Type") %}
+        <select id="kind" name="kind" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md" data-source-kind>
+          {% for value, label in kinds %}<option value="{{ value }}" {{ "selected" if values.get('kind', 'folder') == value else "" }}>{{ label }}</option>{% endfor %}
+        </select>
+      {% endcall %}
+      {% call field("space_id", "Knowledge space", "Every document from this source lands in this space and inherits its access grants.") %}
+        <select id="space_id" name="space_id" required class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
+          <option value="">Choose a knowledge space…</option>
+          {% for space_id, space_name in spaces %}<option value="{{ space_id }}" {{ "selected" if values.get('space_id', '') == (space_id | string) else "" }}>{{ space_name }}</option>{% endfor %}
+        </select>
+      {% endcall %}
+    </div>
+    {% endif %}
+
+    {% call field("sync_interval_minutes", "Sync every (minutes)", "Leave blank to sync only when you press Sync now. Between 5 minutes and 30 days; a sync walks the whole tree or repository, so anything tighter mostly rediscovers content that has not changed.") %}
+      <input id="sync_interval_minutes" name="sync_interval_minutes" type="number" min="5" max="43200" step="1" value="{{ values.get('sync_interval_minutes', '') }}" inputmode="numeric" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
+    {% endcall %}
+
+    <fieldset data-kind-fields="folder" class="flex flex-col gap-md border border-[#1E293B] rounded-DEFAULT p-md {{ 'hidden' if values.get('kind', 'folder') != 'folder' else '' }}">
+      <legend class="px-xs text-body-md font-headline-md text-on-surface">Folder settings</legend>
+      {% call field("root", "Root path", "Absolute path as mounted inside the worker container, e.g. /mnt/sources/runbooks. Symlinks and traversal are rejected.") %}
+        <input id="root" name="root" value="{{ values.get('root', '') }}" maxlength="1024" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-code-sm font-code-sm">
+      {% endcall %}
+    </fieldset>
+
+    <fieldset data-kind-fields="git" class="flex flex-col gap-md border border-[#1E293B] rounded-DEFAULT p-md {{ 'hidden' if values.get('kind', 'folder') != 'git' else '' }}">
+      <legend class="px-xs text-body-md font-headline-md text-on-surface">Git settings</legend>
+      {% call field("repository", "Repository", "Identifier of the repository (for provenance only; the worker never fetches over the network).") %}
+        <input id="repository" name="repository" value="{{ values.get('repository', '') }}" maxlength="2048" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-code-sm font-code-sm">
+      {% endcall %}
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+        {% call field("ref", "Branch / ref", "Resolved to a commit at each sync; that commit is recorded on every ingested version.") %}
+          <input id="ref" name="ref" value="{{ values.get('ref', '') }}" maxlength="256" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-code-sm font-code-sm" placeholder="main">
+        {% endcall %}
+        {% call field("checkout_root", "Local checkout root", "Absolute path of a clone available inside the worker container.") %}
+          <input id="checkout_root" name="checkout_root" value="{{ values.get('checkout_root', '') }}" maxlength="1024" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-code-sm font-code-sm">
+        {% endcall %}
+      </div>
+    </fieldset>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+      {% call field("include", "Include paths", "Optional glob patterns, comma-separated (e.g. docs/**, *.md). Empty means everything.") %}
+        <input id="include" name="include" value="{{ values.get('include', '') }}" maxlength="4096" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-code-sm font-code-sm">
+      {% endcall %}
+      {% call field("exclude", "Exclude paths", "Optional glob patterns, comma-separated (e.g. node_modules/**, *.lock).") %}
+        <input id="exclude" name="exclude" value="{{ values.get('exclude', '') }}" maxlength="4096" autocomplete="off" class="input-dark w-full rounded-DEFAULT py-sm px-md text-code-sm font-code-sm">
+      {% endcall %}
+    </div>
+
+    {% call field("trust_level", "Trust level", "Recorded on every chunk; spaces that require trusted content only retrieve trusted_internal/trusted_external.") %}
+      <select id="trust_level" name="trust_level" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
+        {% for level in trust_levels %}<option value="{{ level }}" {{ "selected" if values.get('trust_level', 'trusted_internal') == level else "" }}>{{ level }}</option>{% endfor %}
+      </select>
+    {% endcall %}
+
+    <div class="flex items-center justify-end gap-sm pt-md border-t border-[#1E293B]">
+      <a href="{{ '/admin/sources/' ~ source_id if source_id else '/admin/sources' }}" class="btn-ghost px-md py-sm rounded-DEFAULT text-body-sm font-headline-md">Cancel</a>
+      <button type="submit" class="btn-primary px-md py-sm rounded-DEFAULT text-body-sm font-headline-md">{{ "Save changes" if source_id else "Create source" }}</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

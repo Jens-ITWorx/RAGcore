@@ -1,0 +1,24 @@
+<!doctype html>
+<html class="dark" lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1326">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <title>{{ title }} · RAGCore</title>
+  {% include "_tailwind_head.html" %}
+</head>
+<body class="auth-shell font-body-md text-body-md antialiased">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div class="auth-grid" aria-hidden="true"></div>
+  <div class="auth-glow" aria-hidden="true"></div>
+  <main id="main-content" class="auth-stage" data-auth-stage="ragcore">
+    {% block content %}{% endblock %}
+  </main>
+  {% if environment %}
+  <footer class="auth-footer">
+    <span class="environment-chip"><span aria-hidden="true"></span>{{ environment }}</span>
+  </footer>
+  {% endif %}
+</body>
+</html>
