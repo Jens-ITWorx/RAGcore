@@ -44,6 +44,11 @@ class JsonEmbeddingProfileStore:
             raw = state["profiles"].get(str(profile_id))
             return _decode(raw) if raw is not None else None
 
+    async def list(self) -> tuple[EmbeddingProfile, ...]:
+        async with self._lock:
+            state = await asyncio.to_thread(self._read)
+            return tuple(_decode(raw) for raw in state["profiles"].values())
+
     async def activate(self, profile_id: UUID) -> None:
         async with self._lock:
             state = await asyncio.to_thread(self._read)

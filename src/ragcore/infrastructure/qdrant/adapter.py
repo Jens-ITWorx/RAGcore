@@ -11,6 +11,7 @@ from qdrant_client.http import models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
 from ragcore.application.indexes.models import (
+    IndexTargetExistsError,
     fingerprint_values,
     index_point_fingerprint,
     point_wire_bytes,
@@ -56,30 +57,54 @@ class QdrantIndexAdapter:
         if await self._collection_exists(profile.collection_name):
             await self._validate_collection(profile)
         else:
-            await self._client.create_collection(
-                collection_name=profile.collection_name,
-                vectors_config={
-                    "dense": models.VectorParams(
-                        size=profile.dimensions,
-                        distance=models.Distance.COSINE,
-                        on_disk=True,
-                    )
-                },
-                sparse_vectors_config={
-                    "sparse": models.SparseVectorParams(
-                        index=models.SparseIndexParams(on_disk=True),
-                        modifier=models.Modifier.IDF,
-                    )
-                },
-                hnsw_config=models.HnswConfigDiff(
-                    m=16,
-                    ef_construct=128,
+            await self._create_collection(profile)
+        await self._ensure_payload_indexes(profile)
+
+    async def create_new_collection_storage(self, profile: CollectionProfile) -> None:
+        """Create a collection that must not exist yet; never reuse one.
+
+        A fresh shadow build deletes what it created when it fails, so it may
+        only ever own a collection it created itself. Qdrant refuses to create
+        an existing name, which also settles a race between two creators.
+        """
+
+        if await self._collection_exists(profile.collection_name):
+            raise IndexTargetExistsError("target collection already exists")
+        try:
+            await self._create_collection(profile)
+        except Exception:
+            if await self._collection_exists(profile.collection_name):
+                raise IndexTargetExistsError("target collection already exists") from None
+            raise
+        await self._ensure_payload_indexes(profile)
+
+    async def _create_collection(self, profile: CollectionProfile) -> None:
+        await self._client.create_collection(
+            collection_name=profile.collection_name,
+            vectors_config={
+                "dense": models.VectorParams(
+                    size=profile.dimensions,
+                    distance=models.Distance.COSINE,
                     on_disk=True,
-                ),
-                on_disk_payload=True,
-                strict_mode_config=models.StrictModeConfig(enabled=True),
-                timeout=30,
-            )
+                )
+            },
+            sparse_vectors_config={
+                "sparse": models.SparseVectorParams(
+                    index=models.SparseIndexParams(on_disk=True),
+                    modifier=models.Modifier.IDF,
+                )
+            },
+            hnsw_config=models.HnswConfigDiff(
+                m=16,
+                ef_construct=128,
+                on_disk=True,
+            ),
+            on_disk_payload=True,
+            strict_mode_config=models.StrictModeConfig(enabled=True),
+            timeout=30,
+        )
+
+    async def _ensure_payload_indexes(self, profile: CollectionProfile) -> None:
         for field_name in REQUIRED_PAYLOAD_INDEXES:
             await self._client.create_payload_index(
                 collection_name=profile.collection_name,

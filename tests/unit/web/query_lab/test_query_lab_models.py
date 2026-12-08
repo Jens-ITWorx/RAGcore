@@ -191,9 +191,11 @@ def test_trace_rejects_too_many_citations() -> None:
         CitationTrace(
             id=uuid4(),
             document_id=uuid4(),
+            document_version_id=uuid4(),
             chunk_id=uuid4(),
             excerpt_preview="text",
             excerpt_truncated=False,
+            excerpt_sha256="0" * 64,
             location={},
             source_uri="ragcore://source/x",
         )

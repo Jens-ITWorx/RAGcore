@@ -1,10 +1,11 @@
 """Query Lab web routes: the one admin screen for inspecting retrieval.
 
 The form is selector-first: knowledge spaces, sources, documents, languages,
-content types and trust levels are chosen from what the workspace actually
-has (the catalog is loaded from the control plane, the source registry and
-the document store), and an *Advanced* section still accepts raw,
-comma-separated UUIDs for scripted/debug use. Every filter the form sends is
+content types and trust levels are chosen from what the operator could
+actually search (the catalog is scoped to the same effective spaces a run
+resolves, then loaded from the source registry and the document store), and
+an *Advanced* section still accepts raw, comma-separated UUIDs for
+scripted/debug use. Every filter the form sends is
 applied server-side by the same filter compiler ``/v1/search`` uses; the
 page never claims otherwise.
 """
@@ -12,7 +13,7 @@ page never claims otherwise.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Annotated, cast
 from uuid import UUID
@@ -29,9 +30,9 @@ from ragcore.application.sources import SourceListFilter
 from ragcore.domain.authorization import AuthorizationError, Principal
 from ragcore.infrastructure.connectors.upload.policy import allowed_upload_types
 from ragcore.infrastructure.database.content import PostgresDocumentRepository
-from ragcore.infrastructure.database.control import ControlPlaneRepository
 from ragcore.infrastructure.database.sources import PostgresSourceRegistry
 from ragcore.ingestion.language import SUPPORTED_LANGUAGES
+from ragcore.retrieval.ranking import DEFAULT_RRF_K
 from ragcore.web.shell import shell_context
 
 from .dependencies import get_principal, get_query_lab_service
@@ -42,6 +43,14 @@ from .models import (
     QueryLabFilterRequest,
     QueryLabQuery,
     QueryLabTrace,
+)
+from .presentation import (
+    RunGuidance,
+    citation_anchors,
+    guidance_for,
+    pipeline_failure_guidance,
+    scope_rows,
+    stage_timings,
 )
 from .service import QueryLabService
 
@@ -60,6 +69,7 @@ RETRIEVAL_PROFILES: tuple[tuple[str, str], ...] = (
     ("hybrid-v1", "Hybrid dense + sparse (RRF) — the production pipeline"),
 )
 _MAX_CATALOG_DOCUMENTS = 300
+_MAX_CATALOG_SOURCES = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,60 +89,78 @@ class QueryLabCatalog:
 
 
 async def get_query_lab_catalog(
-    request: Request, principal: Principal = _PRINCIPAL_DEPENDENCY
+    request: Request,
+    principal: Principal = _PRINCIPAL_DEPENDENCY,
+    service: QueryLabService = _SERVICE_DEPENDENCY,
 ) -> QueryLabCatalog:
-    """Load selector values; degrade to static lists when the stores are away."""
+    """Load selector values for the spaces this principal could search.
+
+    Spaces, sources and recent documents are limited to
+    ``QueryLabService.searchable_spaces`` -- the same requested ∩ granted ∩
+    active ∩ policy-compatible scope a run resolves -- so the form never
+    names a space, source or document title outside the principal's grants
+    (PLATFORM_ADMIN included). Sources and documents are queried per
+    searchable space, never workspace-wide. When a store is unavailable the
+    form degrades to static lists and the Advanced fields, naming nothing.
+    """
 
     static_languages = tuple(sorted(SUPPORTED_LANGUAGES))
     static_types = tuple(sorted({m for mimes in allowed_upload_types().values() for m in mimes}))
     static_trust = tuple(level.value for level in TrustLevel)
-    factory = getattr(request.app.state, "session_factory", None)
-    if not isinstance(factory, async_sessionmaker):
-        return QueryLabCatalog(
-            languages=static_languages,
-            content_types=static_types,
-            trust_levels=static_trust,
-            available=False,
-        )
-    typed_factory = cast(async_sessionmaker[AsyncSession], factory)
-    spaces: tuple[tuple[UUID, str], ...] = ()
-    sources: tuple[tuple[UUID, str, str], ...] = ()
-    documents: tuple[tuple[UUID, str, str], ...] = ()
-    truncated = False
-    errors: list[str] = []
-    try:
-        async with typed_factory() as session:
-            space_records = await ControlPlaneRepository(session).list_spaces(
-                principal.workspace_id
-            )
-        spaces = tuple(sorted(((s.id, s.name) for s in space_records), key=lambda i: i[1].lower()))
-        space_names = dict(spaces)
-        page = await PostgresSourceRegistry(typed_factory).list_sources(
-            principal.workspace_id, SourceListFilter(limit=200)
-        )
-        sources = tuple(
-            (source.id, source.name, space_names.get(source.space_id, "")) for source in page.items
-        )
-        documents_page = await PostgresDocumentRepository(typed_factory).list_documents(
-            principal.workspace_id, DocumentListFilter(limit=_MAX_CATALOG_DOCUMENTS)
-        )
-        documents = tuple(
-            (item.document.id, item.document.title, space_names.get(item.document.space_id, ""))
-            for item in documents_page.items
-        )
-        truncated = documents_page.total > len(documents_page.items)
-    except (SQLAlchemyError, OSError, RuntimeError):
-        errors.append("catalog_unavailable")
-    return QueryLabCatalog(
-        spaces=spaces,
-        sources=sources,
-        documents=documents,
+    unavailable = QueryLabCatalog(
         languages=static_languages,
         content_types=static_types,
         trust_levels=static_trust,
-        available=not errors,
+        available=False,
+    )
+    factory = getattr(request.app.state, "session_factory", None)
+    if not isinstance(factory, async_sessionmaker):
+        return unavailable
+    typed_factory = cast(async_sessionmaker[AsyncSession], factory)
+    sources: list[tuple[UUID, str, str]] = []
+    documents: list[tuple[UUID, str, str]] = []
+    truncated = False
+    try:
+        searchable = await service.searchable_spaces(principal)
+        spaces = tuple(sorted(((s.id, s.name) for s in searchable), key=lambda i: i[1].lower()))
+        registry = PostgresSourceRegistry(typed_factory)
+        repository = PostgresDocumentRepository(typed_factory)
+        for space_id, space_name in spaces:
+            source_budget = _MAX_CATALOG_SOURCES - len(sources)
+            if source_budget > 0:
+                page = await registry.list_sources(
+                    principal.workspace_id,
+                    SourceListFilter(space_id=space_id, limit=source_budget),
+                )
+                sources.extend(
+                    (source.id, source.name, space_name)
+                    for source in page.items
+                    if source.space_id == space_id
+                )
+            document_budget = _MAX_CATALOG_DOCUMENTS - len(documents)
+            if document_budget <= 0:
+                truncated = True
+                continue
+            documents_page = await repository.list_documents(
+                principal.workspace_id,
+                DocumentListFilter(space_id=space_id, limit=document_budget),
+            )
+            documents.extend(
+                (item.document.id, item.document.title, space_name)
+                for item in documents_page.items
+                if item.document.space_id == space_id
+            )
+            truncated = truncated or documents_page.total > len(documents_page.items)
+    except (SQLAlchemyError, OSError, RuntimeError):
+        return replace(unavailable, errors=("catalog_unavailable",))
+    return QueryLabCatalog(
+        spaces=spaces,
+        sources=tuple(sources),
+        documents=tuple(documents),
+        languages=static_languages,
+        content_types=static_types,
+        trust_levels=static_trust,
         truncated_documents=truncated,
-        errors=tuple(errors),
     )
 
 
@@ -147,7 +175,10 @@ def _context(
     form_error: str | None,
     catalog: QueryLabCatalog | None = None,
     selected: dict[str, list[str]] | None = None,
+    guidance: RunGuidance | None = None,
+    query_text: str = "",
 ) -> dict[str, object]:
+    resolved_catalog = catalog or QueryLabCatalog(available=False)
     rerank_active = trace is not None and trace.rerank.state != "skipped"
     return {
         "request": request,
@@ -155,10 +186,16 @@ def _context(
         **shell_context(request, principal, active_nav="query-lab"),
         "trace": trace,
         "form_error": form_error,
-        "catalog": catalog or QueryLabCatalog(available=False),
+        "catalog": resolved_catalog,
         "selected": selected or {},
         "rerank_active": rerank_active,
         "profiles": RETRIEVAL_PROFILES,
+        "query_text": trace.query if trace is not None else query_text,
+        "guidance": guidance or (guidance_for(trace) if trace is not None else None),
+        "scope_rows": scope_rows(trace, dict(resolved_catalog.spaces)) if trace else (),
+        "stages": stage_timings(trace) if trace is not None else (),
+        "citation_for_chunk": citation_anchors(trace) if trace is not None else {},
+        "rrf_k": DEFAULT_RRF_K,
     }
 
 
@@ -179,19 +216,29 @@ def _forbidden(request: Request, principal: Principal) -> HTMLResponse:
     )
 
 
-def _error(request: Request, principal: Principal) -> HTMLResponse:
+def _pipeline_failed(
+    request: Request,
+    principal: Principal,
+    *,
+    catalog: QueryLabCatalog,
+    selected: dict[str, list[str]],
+    query_text: str,
+) -> HTMLResponse:
+    """Stay in the workbench: keep the operator's query, show no evidence."""
+
     return templates.TemplateResponse(
         request=request,
-        name="error.html",
-        context={
-            "request": request,
-            "title": "Query Lab",
-            **shell_context(request, principal, active_nav="query-lab"),
-            "state": "error",
-            "message": "The retrieval pipeline could not complete the query. Try again later.",
-            "return_url": "/admin/query-lab",
-            "return_label": "Return to Query Lab",
-        },
+        name="query_lab/lab.html",
+        context=_context(
+            request,
+            principal=principal,
+            trace=None,
+            form_error=None,
+            catalog=catalog,
+            selected=selected,
+            guidance=pipeline_failure_guidance(),
+            query_text=query_text,
+        ),
         status_code=503,
     )
 
@@ -310,6 +357,7 @@ async def run_query(
                 form_error="The query request was invalid.",
                 catalog=catalog,
                 selected=selected,
+                query_text=query,
             ),
             status_code=400,
         )
@@ -318,8 +366,19 @@ async def run_query(
         trace: QueryLabTrace = await service.run(principal, lab_query)
     except AuthorizationError:
         return _forbidden(request, principal)
-    except QueryLabApplicationError:
-        return _error(request, principal)
+    except QueryLabApplicationError as error:
+        logger.warning(
+            "query_lab_run_failed",
+            extra={
+                "event": "query_lab_run_failed",
+                "principal_id": str(principal.id),
+                "workspace_id": str(principal.workspace_id),
+                "error_code": error.code,
+            },
+        )
+        return _pipeline_failed(
+            request, principal, catalog=catalog, selected=selected, query_text=query
+        )
 
     logger.info(
         "query_lab_run",

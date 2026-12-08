@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -19,10 +20,12 @@ from .models import (
     IndexBuildError,
     IndexBuildReport,
     IndexBuildState,
+    IndexLeaseLostError,
     IndexLockTimeoutError,
     IndexOperationStatus,
     IndexPointLike,
     IndexRepairError,
+    IndexTargetExistsError,
     IndexValidationReport,
     ReconciliationReport,
     StoredIndexPoint,
@@ -66,12 +69,22 @@ class IndexBuildService:
         lock_lease_duration: timedelta = LOCK_LEASE_DURATION,
         lock_acquire_timeout: timedelta = LOCK_ACQUIRE_TIMEOUT,
         lock_poll_interval_seconds: float = LOCK_POLL_INTERVAL_SECONDS,
+        lease_renew_interval_seconds: float | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         if lock_lease_duration <= timedelta(0) or lock_acquire_timeout <= timedelta(0):
             raise ValueError("lock durations must be positive")
         if lock_poll_interval_seconds <= 0:
             raise ValueError("lock_poll_interval_seconds must be positive")
+        # A third of the lease: two missed beats still leave the lease alive.
+        renew_interval = (
+            lock_lease_duration.total_seconds() / 3
+            if lease_renew_interval_seconds is None
+            else lease_renew_interval_seconds
+        )
+        if renew_interval <= 0:
+            raise ValueError("lease_renew_interval_seconds must be positive")
+        self._lease_renew_interval_seconds = renew_interval
         self._store = store
         self._operations = operations
         self._lock_lease_duration = lock_lease_duration
@@ -100,27 +113,10 @@ class IndexBuildService:
 
         activated = False
         try:
-            await self._store.create_shadow(profile)
-            await self._record(operation_id, owner, "created_shadow")
-
-            expected = await _stream_build(self._store, profile, source)
-            await self._record(
-                operation_id, owner, "streamed_build", details={"point_count": len(expected)}
-            )
-
-            actual, malformed = await self._store.list_points(profile)
-            if malformed:
-                raise IndexBuildError("shadow collection contains malformed points")
-            validation = _validate_fingerprints(expected, actual)
-            if not validation.passed:
-                raise IndexBuildError("shadow collection validation failed")
-            await self._record(operation_id, owner, "validated")
-
-            try:
-                await smoke.run(profile)
-            except Exception as error:
-                raise IndexBuildError("golden smoke validation failed") from error
-            await self._record(operation_id, owner, "smoke_passed")
+            async with self._lease_heartbeat(operation_id, owner):
+                validation = await self._build_verified_shadow(
+                    profile, source, smoke, operation_id, owner, create_new=False
+                )
 
             # Set before the call, not after: if activate() raises for any reason
             # (including its own read-after-write verification), the low-level
@@ -153,6 +149,94 @@ class IndexBuildService:
                 profile, previous, activated, operation_id, owner, wrapped
             )
             raise wrapped from error
+
+    async def prepare(
+        self,
+        profile: CollectionProfileLike,
+        source: AuthoritativeIndexSource,
+        smoke: GoldenSmokeRunner,
+        *,
+        provenance: Mapping[str, object] | None = None,
+    ) -> IndexBuildReport:
+        """Build and verify a brand-new shadow collection; never touch an alias.
+
+        The operator-started rebuild path: search keeps reading the collection
+        the durable embedding selection pins while this runs, and cutover is a
+        separate, explicitly approved step. The target must not exist yet --
+        compensation deletes the shadow it built, so reusing an existing
+        collection (the selected one, or an earlier build) could destroy it.
+        ``provenance`` is recorded on the first saga step so the operation log
+        says exactly which profile, request and job produced the collection.
+        """
+
+        operation_id, owner = await self._acquire(
+            profile.alias_name, "prepare", profile.collection_name
+        )
+        previous = await self._store.current_alias_target(profile.alias_name)
+        await self._operations.set_previous_collection(
+            operation_id, owner, previous, now=self._clock()
+        )
+        try:
+            exists = await self._store.collection_exists(profile)
+        except Exception as error:
+            # Nothing was created yet, so there is nothing to compensate.
+            await self._finish(
+                operation_id,
+                owner,
+                IndexOperationStatus.FAILED_COMPENSATED,
+                error_code="existence_check_failed",
+                error_details={"error": str(error)},
+            )
+            raise IndexBuildError(
+                "could not determine whether the target collection exists"
+            ) from error
+        if exists:
+            await self._finish(
+                operation_id,
+                owner,
+                IndexOperationStatus.REJECTED,
+                error_code="target_collection_exists",
+            )
+            raise IndexBuildError(
+                "target collection already exists; register a new profile version to rebuild"
+            )
+
+        try:
+            async with self._lease_heartbeat(operation_id, owner):
+                validation = await self._build_verified_shadow(
+                    profile, source, smoke, operation_id, owner, provenance, create_new=True
+                )
+                await self._record(operation_id, owner, "ready_for_activation")
+        except IndexTargetExistsError:
+            # Lost a creation race: the collection is someone else's, so it
+            # must neither be written nor deleted.
+            await self._finish(
+                operation_id,
+                owner,
+                IndexOperationStatus.REJECTED,
+                error_code="target_collection_exists",
+            )
+            raise
+        except IndexBuildError as error:
+            await self._compensate_build_failure(
+                profile, previous, False, operation_id, owner, error
+            )
+            raise
+        except Exception as error:
+            wrapped = IndexBuildError("index build failed")
+            await self._compensate_build_failure(
+                profile, previous, False, operation_id, owner, wrapped
+            )
+            raise wrapped from error
+        await self._finish(operation_id, owner, IndexOperationStatus.SUCCEEDED)
+        return IndexBuildReport(
+            profile=profile,
+            state=IndexBuildState.READY,
+            previous_collection=previous,
+            validation=validation,
+            operation_id=operation_id,
+            operation_status=IndexOperationStatus.SUCCEEDED,
+        )
 
     async def rollback(self, report: IndexBuildReport) -> None:
         if report.state is not IndexBuildState.ACTIVE:
@@ -226,9 +310,7 @@ class IndexBuildService:
                 self._store, profile, tuple(expected[point_id] for point_id in repair_ids)
             )
             await _delete_in_batches(self._store, profile, orphaned)
-            await _delete_raw_in_batches(
-                self._store, profile, tuple(sorted(quarantined_raw_ids))
-            )
+            await _delete_raw_in_batches(self._store, profile, tuple(sorted(quarantined_raw_ids)))
             await self._record(
                 operation_id,
                 owner,
@@ -286,6 +368,90 @@ class IndexBuildService:
             )
             raise IndexBuildError("index reconciliation failed") from error
 
+    async def _build_verified_shadow(
+        self,
+        profile: CollectionProfileLike,
+        source: AuthoritativeIndexSource,
+        smoke: GoldenSmokeRunner,
+        operation_id: UUID,
+        owner: str,
+        provenance: Mapping[str, object] | None = None,
+        *,
+        create_new: bool,
+    ) -> IndexValidationReport:
+        if create_new:
+            await self._store.create_new_shadow(profile)
+        else:
+            await self._store.create_shadow(profile)
+        await self._record(operation_id, owner, "created_shadow", details=provenance)
+
+        async def renew() -> None:
+            await self._renew(operation_id, owner)
+
+        expected = await _stream_build(self._store, profile, source, before_batch=renew)
+        await self._record(
+            operation_id, owner, "streamed_build", details={"point_count": len(expected)}
+        )
+
+        actual, malformed = await self._store.list_points(profile)
+        if malformed:
+            raise IndexBuildError("shadow collection contains malformed points")
+        validation = _validate_fingerprints(expected, actual)
+        if not validation.passed:
+            raise IndexBuildError("shadow collection validation failed")
+        await self._record(operation_id, owner, "validated")
+
+        try:
+            await smoke.run(profile)
+        except Exception as error:
+            raise IndexBuildError("golden smoke validation failed") from error
+        await self._record(operation_id, owner, "smoke_passed")
+        return validation
+
+    @contextlib.asynccontextmanager
+    async def _lease_heartbeat(self, operation_id: UUID, owner: str) -> AsyncIterator[None]:
+        """Keep the alias lease alive through phases longer than the lease.
+
+        One embedding batch, the verification scroll or the smoke query can
+        each outlast 60 s; without this the lease would lapse in the middle
+        of a healthy build. A renewal error is retried on the next beat; a
+        renewal the store refuses means the lease is gone, which the next
+        phase boundary or batch detects (``_renew``) and stops on.
+        """
+
+        async def beat() -> None:
+            while True:
+                await asyncio.sleep(self._lease_renew_interval_seconds)
+                try:
+                    renewed = await self._operations.renew_lease(
+                        operation_id,
+                        owner,
+                        now=self._clock(),
+                        lease_duration=self._lock_lease_duration,
+                    )
+                except Exception:
+                    logger.warning("index_lease_renewal_failed", exc_info=True)
+                    continue
+                if not renewed:
+                    return
+
+        task = asyncio.create_task(beat())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def _renew(self, operation_id: UUID, owner: str) -> None:
+        renewed = await self._operations.renew_lease(
+            operation_id, owner, now=self._clock(), lease_duration=self._lock_lease_duration
+        )
+        if not renewed:
+            raise IndexLeaseLostError(
+                "the alias lock lease was lost; another operation may own the alias"
+            )
+
     async def _acquire(
         self, alias_name: str, operation: str, collection_name: str
     ) -> tuple[UUID, str]:
@@ -325,6 +491,9 @@ class IndexBuildService:
         *,
         details: Mapping[str, object] | None = None,
     ) -> None:
+        # Every phase boundary proves the lock is still ours before claiming
+        # progress; a long phase must not outlive the lease unnoticed.
+        await self._renew(operation_id, owner)
         await self._operations.record_step(
             operation_id, owner, step, now=self._clock(), details=details
         )
@@ -356,6 +525,19 @@ class IndexBuildService:
         owner: str,
         error: IndexBuildError,
     ) -> None:
+        if isinstance(error, IndexLeaseLostError):
+            # Another operation may hold the alias now: deleting or forcing
+            # anything would act under its lock. The reclaimer already
+            # marked this operation needs_repair; leave state for an operator.
+            logger.error(
+                "index_operation_lease_lost",
+                extra={
+                    "collection_name": profile.collection_name,
+                    "alias_name": profile.alias_name,
+                    "activated": activated,
+                },
+            )
+            return
         if not activated:
             try:
                 await self._store.delete_shadow(profile)
@@ -431,6 +613,8 @@ async def _stream_build(
     store: DerivedIndexStore,
     profile: CollectionProfileLike,
     source: AuthoritativeIndexSource,
+    *,
+    before_batch: Callable[[], Awaitable[None]] | None = None,
 ) -> dict[UUID, StoredIndexPoint]:
     expected: dict[UUID, StoredIndexPoint] = {}
     batch: list[IndexPointLike] = []
@@ -450,9 +634,13 @@ async def _stream_build(
         )
         batch.append(point)
         if len(batch) == INDEX_BATCH_SIZE:
+            if before_batch is not None:
+                await before_batch()
             await store.upsert_points(profile, tuple(batch))
             batch.clear()
     if batch:
+        if before_batch is not None:
+            await before_batch()
         await store.upsert_points(profile, tuple(batch))
     return expected
 

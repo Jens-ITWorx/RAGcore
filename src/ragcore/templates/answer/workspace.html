@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% from "_page_header.html" import page_header %}
+{% from "_components.html" import badge, field %}
+{% block content %}
+{{ page_header("Answers", "Ask a question through a real application and receive the same grounded answer /v1/answers returns: every claim tied to a versioned citation, an explicit abstention when the evidence does not support an answer, and the retrieved evidence kept when generation is unavailable.") }}
+
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-md items-start">
+  <section aria-labelledby="answer-form-heading" class="glass-panel rounded-lg p-lg xl:col-span-1">
+    <h2 id="answer-form-heading" class="text-headline-md font-headline-md text-on-surface mb-md">Question</h2>
+    {% if form_error %}
+    <p role="alert" class="text-body-md font-body-md text-error bg-error-container/20 border-l-4 border-error rounded-DEFAULT p-md mb-md">{{ form_error }}</p>
+    {% endif %}
+    {% if not options.applications %}
+    <p role="status" class="lab-section__lead">No active application with the answer scope exists in this workspace, so no question can be asked yet.</p>
+    {% endif %}
+    <form method="post" action="/admin/answers" class="flex flex-col gap-md">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token or '' }}">
+      {% call field("question", "Question") %}
+        <textarea id="question" name="question" required maxlength="{{ max_question_chars }}" rows="5" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">{{ question }}</textarea>
+      {% endcall %}
+      {% call field("application_id", "Application", "The answer is requested through this application; it can only narrow the spaces you may use, never add to them.") %}
+        <select id="application_id" name="application_id" required class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
+          {% for application_id, name in options.applications %}<option value="{{ application_id }}" {{ "selected" if (application_id | string) == selected_application else "" }}>{{ name }}</option>{% else %}<option value="" disabled selected>No application available</option>{% endfor %}
+        </select>
+      {% endcall %}
+      {% call field("space_ids", "Knowledge spaces", "Spaces you may answer from. With nothing selected, the application's default spaces are used, if it has any.") %}
+        <select id="space_ids" name="space_ids" multiple size="{{ [options.spaces | length, 6] | min if options.spaces else 2 }}" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
+          {% for space_id, name in options.spaces %}<option value="{{ space_id }}" {{ "selected" if (space_id | string) in selected_spaces else "" }}>{{ name }}</option>{% else %}<option disabled>No space is granted to you for answers</option>{% endfor %}
+        </select>
+      {% endcall %}
+      <button type="submit" class="answer-submit btn-primary rounded-DEFAULT py-sm px-md text-body-sm font-headline-md flex items-center justify-center gap-xs" {{ "disabled" if not options.applications else "" }}>
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">forum</span>
+        Ask
+      </button>
+      {% if outcome or guidance %}<a href="#answer-results" class="lab-skip-link">Jump to the answer</a>{% endif %}
+    </form>
+  </section>
+
+  <section id="answer-results" aria-labelledby="answer-results-heading" class="glass-panel rounded-lg p-lg xl:col-span-2 lab-results">
+    <h2 id="answer-results-heading" class="text-headline-md font-headline-md text-on-surface mb-md">Answer</h2>
+
+    {#- Outcome: what happened and what to do next. No nested <div>s. -#}
+    {% if guidance %}
+    <div id="answer-outcome" class="lab-outcome lab-outcome--{{ guidance.tone }}" role="{{ 'alert' if guidance.is_alert else 'status' }}" data-answer-state="{{ outcome.state.value if outcome else 'forbidden' }}">
+      <h3 class="lab-outcome__title"><span class="material-symbols-outlined" aria-hidden="true">{{ {"ok": "check_circle", "warn": "warning", "error": "error"}.get(guidance.tone, "info") }}</span>{{ guidance.title }}</h3>
+      {% if guidance.message %}<p class="lab-outcome__message">{{ guidance.message }}</p>{% endif %}
+      {% if guidance.codes %}<p class="lab-outcome__codes">Codes: {% for code in guidance.codes %}<code>{{ code }}</code>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+      {% if guidance.actions %}
+      <ul class="lab-outcome__actions" aria-label="Next actions">
+        {% for action in guidance.actions %}<li><a href="{{ action.href }}">{{ action.label }}</a></li>{% endfor %}
+      </ul>
+      {% elif guidance.is_alert %}
+      <p class="lab-outcome__note">If this keeps happening, ask a workspace administrator for help.</p>
+      {% endif %}
+      {% if outcome and outcome.state.value == "withheld" and citations %}<p class="lab-outcome__note">The retrieved evidence is shown below.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if outcome is none %}
+    {% if not guidance %}<p role="status" class="text-body-md font-body-md text-on-surface-variant">Ask a question to receive a grounded answer.</p>{% endif %}
+    {% else %}
+
+    <dl id="answer-answerability" class="answer-summary" aria-label="Answer summary">
+      <dt>Application</dt><dd>{{ outcome.application_name }}</dd>
+      <dt>Answerability</dt><dd>{% if outcome.answerability %}{{ badge(outcome.answerability.value | replace("_", " "), "ok" if outcome.answerability.value == "answerable" else ("warn" if outcome.answerability.value in ("partially_answerable", "conflicting_evidence") else "neutral")) }} <span class="lab-muted">a category, not a confidence percentage</span>{% else %}<span class="lab-muted">not determined</span>{% endif %}</dd>
+      <dt>Spaces searched</dt><dd>{{ outcome.searched_space_ids | length }} of {{ outcome.requested_space_ids | length }} requested</dd>
+      <dt>Citations</dt><dd>{{ citations | length }}</dd>
+    </dl>
+
+    {% if outcome.state.value == "answered" %}
+    <div class="answer-generated">
+      <p class="answer-generated__label"><span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>Generated answer · grounded in the citations below</p>
+      <p class="answer-generated__body">{{ outcome.answer }}</p>
+    </div>
+    <h3 class="lab-section__heading" id="answer-claims-heading">Grounded claims</h3>
+    <ol id="answer-claims" class="answer-claims" aria-labelledby="answer-claims-heading">
+      {% for claim in outcome.claims %}
+      <li><span class="answer-claims__text">{{ claim.text }}</span> <span class="answer-claims__refs">{% for citation_id in claim.citation_ids %}<a href="#answer-citation-{{ citation_id }}" class="lab-citation-link" aria-label="Citation {{ citation_numbers.get(citation_id, '?') }}">[{{ citation_numbers.get(citation_id, "?") }}]</a>{{ " " if not loop.last }}{% endfor %}</span></li>
+      {% else %}
+      <li class="lab-muted">No sentence of this answer was long enough to attribute as a separate claim; every sentence was still validated against the evidence.</li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+
+    <details id="answer-scope" class="lab-section" {{ "open" if outcome.state.value == "restricted" else "" }}>
+      <summary class="lab-section__summary">Scope — selected versus searched spaces</summary>
+      <div class="lab-section__body">
+        <p class="lab-section__lead">Searched spaces are the selection ∩ the application's answer grants ∩ your own grants ∩ active ∩ policy-compatible, recomputed on the server for every question.{% if outcome.used_application_defaults %} No space was selected, so the application's default spaces were used; only those available to you are listed.{% endif %}</p>
+        <table class="lab-table" data-mobile-records="answer-scope">
+          <caption class="sr-only">Selected versus searched knowledge spaces</caption>
+          <thead><tr><th scope="col">Knowledge space</th><th scope="col">Outcome</th></tr></thead>
+          <tbody>
+            {% set searched = outcome.searched_space_ids %}
+            {% for space_id in (searched | list) + (outcome.requested_space_ids | reject("in", searched) | list) %}
+            <tr>
+              <th scope="row" data-label="Space"><span title="{{ space_id }}">{{ space_names.get(space_id) or ((space_id | string)[:8] ~ "…") }}</span></th>
+              <td data-label="Outcome">{% if space_id in searched %}{{ badge("Searched", "ok") }}{% else %}{{ badge("Not searched", "warn") }} <span class="lab-muted">not granted to you and to this application, inactive or not policy-compatible</span>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="2" data-label="Outcome">{{ "No default space of this application is available to you." if outcome.used_application_defaults else "No knowledge space was selected." }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    {% if citations %}
+    <section id="answer-citations" aria-labelledby="answer-citations-heading" class="answer-evidence">
+      <h3 id="answer-citations-heading" class="lab-section__heading">{{ "Citations" if outcome.state.value == "answered" else "Retrieved evidence" }} ({{ citations | length }})</h3>
+      <table class="lab-table" data-mobile-records="answer-citations">
+        <caption class="sr-only">Immutable, versioned citations with source identity and locator</caption>
+        <thead>
+          <tr><th scope="col">#</th><th scope="col">Source, locator and excerpt</th><th scope="col">Version</th></tr>
+        </thead>
+        <tbody>
+          {% for citation in citations %}
+          <tr id="answer-citation-{{ citation.id }}">
+            <th scope="row" data-label="Citation">[{{ loop.index }}]</th>
+            <td data-label="Source, locator and excerpt" class="lab-result">
+              <p class="lab-strong lab-break">{{ citation.display or citation.title }}</p>
+              <p class="lab-muted">{% if citation.source_name %}{{ citation.source_name }}{% if citation.source_kind %} · {{ citation.source_kind }}{% endif %} · {% endif %}<code class="lab-break">{{ citation.source_uri }}</code></p>
+              {% if citation.locator %}<p class="lab-muted">Locator: <code class="lab-break">{{ citation.locator }}</code></p>{% endif %}
+              <p class="lab-muted">{% if citation.section %}{{ citation.section }}{% endif %}{% if citation.page_start %}{{ " · " if citation.section }}p. {{ citation.page_start }}{% if citation.page_end and citation.page_end != citation.page_start %}–{{ citation.page_end }}{% endif %}{% endif %}{% if citation.line_start %} · lines {{ citation.line_start }}{% if citation.line_end %}–{{ citation.line_end }}{% endif %}{% endif %}</p>
+              <div class="retrieved-text">
+                <p class="retrieved-text__label"><span class="material-symbols-outlined" aria-hidden="true">format_quote</span>Retrieved text · untrusted evidence</p>
+                <blockquote class="retrieved-text__body" data-untrusted-content>{{ citation.excerpt }}</blockquote>
+              </div>
+            </td>
+            <td data-label="Version">
+              <p><code class="lab-break">{{ citation.document_version_id }}</code></p>
+              {% if citation.revision %}<p class="lab-muted">revision <code>{{ citation.revision }}</code></p>{% endif %}
+              <p class="lab-muted"><code title="{{ citation.excerpt_sha256 }}">sha256 {{ citation.excerpt_sha256[:12] }}…</code></p>
+              <p class="lab-muted"><code title="{{ citation.id }}">citation {{ (citation.id | string)[:8] }}…</code></p>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

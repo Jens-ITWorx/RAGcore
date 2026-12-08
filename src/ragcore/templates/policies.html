@@ -11,7 +11,7 @@
 {% else %}
 <div class="glass-panel rounded-lg overflow-hidden flex flex-col">
   <div class="overflow-x-auto">
-    <table class="w-full text-left border-collapse">
+    <table class="w-full text-left border-collapse" data-mobile-records="policies">
       <caption class="sr-only">Policies in the current workspace</caption>
       <thead class="bg-[#0F172A] border-b border-[#1E293B]">
         <tr>
@@ -24,12 +24,12 @@
       <tbody class="divide-y divide-[#1E293B]">
         {% for policy in policies %}
         <tr class="table-row-hover transition-colors">
-          <th scope="row" class="py-md px-md text-code-sm font-code-sm text-primary-fixed-dim">{{ policy.operation }}</th>
-          <td class="py-md px-md text-code-sm font-code-sm text-on-surface-variant">{{ policy.knowledge_space_id or "Workspace-wide" }}</td>
-          <td class="py-md px-md text-code-sm font-code-sm text-on-surface-variant">
+          <th scope="row" data-label="Operation" class="py-md px-md text-code-sm font-code-sm text-primary-fixed-dim">{{ policy.operation }}</th>
+          <td data-label="Knowledge space" class="py-md px-md text-code-sm font-code-sm text-on-surface-variant">{{ policy.knowledge_space_id or "Workspace-wide" }}</td>
+          <td data-label="Required scopes" class="py-md px-md text-code-sm font-code-sm text-on-surface-variant">
             {% for scope in policy.required_scopes %}<span class="inline-block bg-surface-bright px-1 py-0.5 rounded text-[10px] mr-1">{{ scope.value }}</span>{% else %}None{% endfor %}
           </td>
-          <td class="py-md px-md">
+          <td data-label="Status" class="py-md px-md">
             {% if policy.active %}
             <span class="inline-flex items-center gap-xs px-2 py-1 rounded-full bg-tertiary-container/10 border border-tertiary-container/20 text-tertiary font-label-caps text-label-caps uppercase"><span class="w-1.5 h-1.5 rounded-full bg-tertiary" aria-hidden="true"></span>Active</span>
             {% else %}

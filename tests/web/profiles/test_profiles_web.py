@@ -161,3 +161,19 @@ def test_rollback_twice_is_a_stable_conflict() -> None:
     client = _app(service, _principal(Role.PLATFORM_ADMIN))
     response = client.post(f"/admin/profiles/{uuid4()}/rollback")
     assert response.status_code == 409
+
+
+class UnavailableProfileActivationService(StubProfileActivationService):
+    async def list_recent(self, limit: int = 20) -> tuple[ActivationDecision, ...]:
+        from sqlalchemy.exc import OperationalError
+
+        raise OperationalError("select", {}, Exception("database unavailable"))
+
+
+def test_unavailable_store_renders_a_stable_html_error_not_a_500() -> None:
+    client = _app(UnavailableProfileActivationService(), _principal(Role.PLATFORM_ADMIN))
+    response = client.get("/admin/profiles")
+    assert response.status_code == 503
+    assert response.headers["content-type"].startswith("text/html")
+    assert 'href="#main-content"' in response.text
+    assert "could not be loaded" in response.text

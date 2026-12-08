@@ -90,7 +90,9 @@ services:
       qdrant:
         condition: service_started
     ports:
-      - "${RAGCORE_MCP_HOST_PORT:-8090}:8090"
+      # Loopback only: MCP carries bearer tokens. Production publishes no MCP
+      # port at all and routes it through the TLS proxy (compose.production.yaml).
+      - "127.0.0.1:${RAGCORE_MCP_HOST_PORT:-8090}:8090"
     volumes:
       # Read-only: MCP only ever reads the active embedding profile, never
       # registers one -- but still needs the same shared file app/worker use.

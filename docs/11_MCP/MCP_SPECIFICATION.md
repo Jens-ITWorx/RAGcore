@@ -18,3 +18,14 @@ MCP is a thin adapter over the same application use cases and authorization as R
 ## Security
 
 Remote HTTP transport uses scoped authorization. Tool schemas expose no raw filters or admin operations. Same effective-space calculation, rate limits, audit and data policies apply. Standard MCP surface is read-only; reindex/delete/grant management remains admin API/UI.
+
+### Ingress
+
+Bearer traffic reaches MCP only over TLS. Production publishes no MCP host
+port; the reverse proxy reaches `ragcore-mcp:8090` on the dedicated proxy
+network. The MCP process admits only loopback (healthcheck) and the configured
+`RAGCORE_TRUSTED_PROXY_IPS` peer with `X-Forwarded-Proto: https`; every other
+peer gets `403 application/problem+json` (`mcp_ingress_forbidden`) before the
+token is read. Forwarding headers are interpreted for that proxy only. See
+`docs/09_OPERATIONS/MCP_INGRESS.md` for the proxy route, consumer migration and
+rollback.

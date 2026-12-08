@@ -14,12 +14,13 @@
 
   <aside id="sidenav" class="side-nav -translate-x-full md:translate-x-0" aria-label="RAGCore control plane">
     <div class="side-nav__brand">
-      <a href="/admin/dashboard" class="product-lockup" aria-label="RAGCore dashboard">
+      <a href="/admin/dashboard" class="product-lockup">
         {{ brand_mark("sm") }}
         <span class="product-lockup__copy">
           <strong>RAGCore</strong>
           <span>Control plane</span>
         </span>
+        <span class="sr-only">, go to dashboard</span>
       </a>
       {% if environment %}
       <span class="environment-chip"><span aria-hidden="true"></span>{{ environment }}</span>
@@ -44,6 +45,7 @@
           ("policies", "/admin/control/policies", "Policies", "policy"),
         ]),
         ("Quality", [
+          ("answers", "/admin/answers", "Answers", "forum"),
           ("query-lab", "/admin/query-lab", "Query Lab", "science"),
           ("profiles", "/admin/profiles", "Profile Activation", "tune"),
         ]),

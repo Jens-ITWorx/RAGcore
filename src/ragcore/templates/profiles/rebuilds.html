@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "_page_header.html" import page_header %}
+{% block content %}
+{{ page_header(title, "Build a registered embedding profile into its own new Qdrant collection from the authoritative PostgreSQL content, then verify it (point count, fingerprints, golden smoke). Search keeps reading the selected collection the whole time; nothing here switches it. Every step is recorded durably below, including failures and their compensation.") }}
+
+{% if queued %}
+<p role="status" class="glass-panel rounded-lg p-md mb-lg text-body-sm font-body-sm text-on-surface">Rebuild queued as job <code class="text-code-sm font-code-sm">{{ queued }}</code>. The worker picks it up; refresh this page to follow its steps.</p>
+{% endif %}
+
+<section aria-labelledby="candidates-heading" class="glass-panel rounded-lg overflow-hidden flex flex-col mb-lg">
+  <h2 id="candidates-heading" class="text-headline-sm font-headline-sm text-on-surface p-md">Registered embedding profiles</h2>
+  <p class="text-body-sm font-body-sm text-on-surface-variant px-md pb-md">Search reads <code class="text-code-sm font-code-sm">{{ overview.active_collection or "no resolvable selection" }}</code>. A rebuild always targets a collection that does not exist yet; to rebuild an existing version, register a new profile version first.</p>
+  {% if not overview.candidates %}
+  <p role="status" class="text-body-sm font-body-sm text-on-surface-variant p-lg text-center">No embedding profiles are registered.</p>
+  {% else %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <caption class="sr-only">Registered embedding profiles and whether they can be rebuilt</caption>
+      <thead class="bg-[#0F172A] border-b border-[#1E293B]">
+        <tr>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Profile</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Model</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Collection</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider text-right">Action</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-[#1E293B] text-code-sm font-code-sm text-on-surface">
+        {% for candidate in overview.candidates %}
+        <tr class="table-row-hover transition-colors">
+          <th scope="row" class="py-md px-md">{{ candidate.profile }} / {{ candidate.version }}</th>
+          <td class="py-md px-md">{{ candidate.provider }} &middot; {{ candidate.model_identifier }}<br><span class="text-on-surface-variant" title="{{ candidate.model_digest }}">{{ candidate.model_digest[:12] }}</span></td>
+          <td class="py-md px-md">{{ candidate.collection_name }}</td>
+          <td class="py-md px-md text-right">
+            {% if candidate.is_active %}
+              <span class="text-primary">active &mdash; read by search</span>
+            {% elif candidate.collection_exists %}
+              <span class="text-on-surface-variant">collection exists</span>
+            {% elif not candidate.provider_supported %}
+              <span class="text-on-surface-variant">use the shadow-migration tooling</span>
+            {% else %}
+            <form
+              method="post"
+              action="/admin/profiles/rebuilds"
+              data-confirm="Build {{ candidate.collection_name }} from the authoritative content? This embeds every published chunk with {{ candidate.model_identifier }}; search is not switched."
+            >
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="request_id" value="{{ request_id }}">
+              <input type="hidden" name="embedding_profile_id" value="{{ candidate.embedding_profile_id }}">
+              <button type="submit" class="btn-primary inline-flex items-center gap-xs px-md py-xs rounded-DEFAULT text-code-sm font-headline-md">Build shadow index</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<section aria-labelledby="operations-heading" class="glass-panel rounded-lg overflow-hidden flex flex-col">
+  <h2 id="operations-heading" class="text-headline-sm font-headline-sm text-on-surface p-md">Index operations</h2>
+  {% if not overview.operations %}
+  <p role="status" class="text-body-sm font-body-sm text-on-surface-variant p-lg text-center">No index operations have been recorded yet.</p>
+  {% else %}
+  <div class="overflow-x-auto">
+    <table class="w-full text-left border-collapse">
+      <caption class="sr-only">Recent index build, rebuild and repair operations</caption>
+      <thead class="bg-[#0F172A] border-b border-[#1E293B]">
+        <tr>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Started</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Operation</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Collection</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Status</th>
+          <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Steps</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-[#1E293B] text-code-sm font-code-sm text-on-surface">
+        {% for operation in overview.operations %}
+        <tr class="table-row-hover transition-colors">
+          <th scope="row" class="py-md px-md text-on-surface-variant">{{ operation.started_at.isoformat() }}</th>
+          <td class="py-md px-md">{{ operation.operation }}</td>
+          <td class="py-md px-md">{{ operation.collection_name }}</td>
+          <td class="py-md px-md">
+            <span class="{{ 'text-error' if operation.status.value in ('needs_repair', 'failed_compensation_incomplete') else 'text-on-surface' }}">{{ operation.status.value }}</span>
+            {% if operation.error_code %}<br><span class="text-on-surface-variant">{{ operation.error_code }}</span>{% endif %}
+          </td>
+          <td class="py-md px-md">
+            {% if operation.steps %}
+            <ol class="list-decimal list-inside">
+              {% for step in operation.steps %}
+              <li>{{ step.step }}{% if step.details.point_count is defined %} ({{ step.details.point_count }} points){% endif %}</li>
+              {% endfor %}
+            </ol>
+            {% else %}
+            <span class="text-on-surface-variant">&mdash;</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

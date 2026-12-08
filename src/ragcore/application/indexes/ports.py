@@ -9,6 +9,7 @@ from uuid import UUID
 
 from .models import (
     CollectionProfileLike,
+    IndexOperationRecord,
     IndexOperationStatus,
     IndexPointLike,
     MalformedIndexPoint,
@@ -17,9 +18,7 @@ from .models import (
 
 
 class AuthoritativeIndexSource(Protocol):
-    def iter_points(
-        self, profile: CollectionProfileLike
-    ) -> AsyncIterator[IndexPointLike]: ...
+    def iter_points(self, profile: CollectionProfileLike) -> AsyncIterator[IndexPointLike]: ...
 
 
 class GoldenSmokeRunner(Protocol):
@@ -27,7 +26,14 @@ class GoldenSmokeRunner(Protocol):
 
 
 class DerivedIndexStore(Protocol):
+    async def collection_exists(self, profile: CollectionProfileLike) -> bool: ...
+
     async def create_shadow(self, profile: CollectionProfileLike) -> None: ...
+
+    async def create_new_shadow(self, profile: CollectionProfileLike) -> None:
+        """Create a collection that must not exist yet; raise
+        ``IndexTargetExistsError`` instead of ever reusing one."""
+        ...
 
     async def delete_shadow(self, profile: CollectionProfileLike) -> None: ...
 
@@ -53,9 +59,7 @@ class DerivedIndexStore(Protocol):
 
     async def activate(self, profile: CollectionProfileLike) -> None: ...
 
-    async def rollback(
-        self, alias_name: str, previous_collection: str | None
-    ) -> None: ...
+    async def rollback(self, alias_name: str, previous_collection: str | None) -> None: ...
 
 
 class IndexOperationStore(Protocol):
@@ -98,6 +102,17 @@ class IndexOperationStore(Protocol):
         details: Mapping[str, object] | None = None,
     ) -> None: ...
 
+    async def renew_lease(
+        self,
+        operation_id: UUID,
+        owner_token: str,
+        *,
+        now: datetime,
+        lease_duration: timedelta,
+    ) -> bool:
+        """Extend the lease while still the in-progress owner; ``False`` if lost."""
+        ...
+
     async def finish(
         self,
         operation_id: UUID,
@@ -110,9 +125,20 @@ class IndexOperationStore(Protocol):
     ) -> bool: ...
 
 
+class IndexOperationHistory(Protocol):
+    """Read-only operator view of the alias operation log."""
+
+    async def list_recent(self, limit: int = 20) -> tuple[IndexOperationRecord, ...]: ...
+
+    async def in_progress(self, alias_name: str, *, now: datetime) -> IndexOperationRecord | None:
+        """The live operation holding the alias; an expired lease is not live."""
+        ...
+
+
 __all__ = [
     "AuthoritativeIndexSource",
     "DerivedIndexStore",
     "GoldenSmokeRunner",
+    "IndexOperationHistory",
     "IndexOperationStore",
 ]

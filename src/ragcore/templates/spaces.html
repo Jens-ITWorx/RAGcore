@@ -16,7 +16,7 @@
 {% else %}
 <div class="glass-panel rounded-lg overflow-hidden flex flex-col">
   <div class="overflow-x-auto">
-    <table class="w-full text-left border-collapse">
+    <table class="w-full text-left border-collapse" data-mobile-records="spaces">
       <caption class="sr-only">Knowledge spaces in the current workspace</caption>
       <thead class="bg-[#0F172A] border-b border-[#1E293B]">
         <tr>
@@ -31,16 +31,16 @@
       <tbody class="divide-y divide-[#1E293B]">
         {% for space in spaces %}
         <tr class="table-row-hover transition-colors">
-          <th scope="row" class="py-md px-md">
+          <th scope="row" data-label="Name" class="py-md px-md">
             <div class="flex items-center gap-sm">
               <span class="material-symbols-outlined text-primary text-[18px]" aria-hidden="true">cloud</span>
               <span class="font-headline-md text-body-sm text-on-surface">{{ space.name }}</span>
             </div>
           </th>
-          <td class="py-md px-md text-code-sm font-code-sm text-on-surface-variant">{{ space.slug }}</td>
-          <td class="py-md px-md text-code-sm font-code-sm text-on-surface">{{ space.data_policy.value }}</td>
-          <td class="py-md px-md text-code-sm font-code-sm text-on-surface">{{ space.retention_days or "None" }}</td>
-          <td class="py-md px-md">
+          <td data-label="Slug" class="py-md px-md text-code-sm font-code-sm text-on-surface-variant">{{ space.slug }}</td>
+          <td data-label="Data policy" class="py-md px-md text-code-sm font-code-sm text-on-surface">{{ space.data_policy.value }}</td>
+          <td data-label="Retention" class="py-md px-md text-code-sm font-code-sm text-on-surface">{{ space.retention_days or "None" }}</td>
+          <td data-label="Status" class="py-md px-md">
             {% if space.active %}
             <span class="inline-flex items-center gap-xs px-2 py-1 rounded-full bg-tertiary-container/10 border border-tertiary-container/20 text-tertiary text-label-caps font-label-caps uppercase"><span class="w-1.5 h-1.5 rounded-full bg-tertiary" aria-hidden="true"></span>Active</span>
             {% else %}
@@ -50,7 +50,7 @@
             <span class="inline-flex items-center gap-xs px-2 py-1 rounded-full bg-primary-container/10 border border-primary-container/30 text-primary text-label-caps font-label-caps uppercase ml-1">Trust required</span>
             {% endif %}
           </td>
-          <td class="py-md px-md text-right whitespace-nowrap">
+          <td data-label="Actions" class="py-md px-md text-right whitespace-nowrap">
             <a href="/admin/control/spaces/{{ space.id }}/documents" class="btn-ghost inline-flex items-center gap-xs px-md py-xs rounded-DEFAULT text-code-sm font-headline-md">View documents</a>
             <a href="/admin/control/spaces/{{ space.id }}/grants" class="btn-ghost inline-flex items-center gap-xs px-md py-xs rounded-DEFAULT text-code-sm font-headline-md ml-xs">View grants</a>
             {% if space.active %}

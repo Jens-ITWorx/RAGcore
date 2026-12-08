@@ -30,6 +30,14 @@ Een citation is herleidbaar tot bron → item (`locator`) → versie
 (sectie/pagina/regels). Autorisatie verandert hierdoor niet: de presentatie
 resolvet alleen documenten die de caller al geautoriseerd terugkreeg.
 
+De registry-lookup voor deze presentatie is begrensd (standaard 2 s,
+`TimeBoundedCitationDetailLookup`). Antwoordt de registry niet op tijd --
+bijvoorbeeld een onbereikbare PostgreSQL --, dan wordt de lookup geannuleerd en
+blijft alleen het machinecontract over (id, documentversie, excerpt, checksum,
+`source_uri`); er wordt geen bronnaam of locator verzonnen en de response wacht
+niet op de driver-time-out. Het event `citation_detail_lookup_timeout` logt
+alleen de grens, geen identifiers.
+
 ## API
 
 Antwoorden refereren citation IDs in tekst/structured claims. `GET /v1/citations/{id}` autoriseert opnieuw en levert alleen content die de caller nu mag lezen. Audit kan historische metadata bewaren terwijl gevoelige excerptretentie policy volgt.

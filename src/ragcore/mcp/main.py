@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 import httpx
+import uvicorn
 from mcp.server.mcpserver import MCPServer
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -62,6 +63,7 @@ from ragcore.infrastructure.retrieval.production_executor import (
     ProductionSearchExecutor,
     RetrievalPipeline,
 )
+from ragcore.mcp.ingress import LISTEN_HOST, create_mcp_asgi_app
 from ragcore.mcp.server import MCPDependencies, build_mcp_server
 from ragcore.platform.logging import configure_logging
 from ragcore.platform.telemetry import TelemetryHandle, configure_telemetry
@@ -247,7 +249,17 @@ def run() -> None:
     settings = get_settings()
     configure_logging(settings.log_level, _configured_secrets(settings))
     server = build_server(settings)
-    server.run(transport="streamable-http", host="0.0.0.0", port=settings.mcp_port)  # noqa: S104
+    # Not ``server.run``: that starts uvicorn with its default proxy-header
+    # trust. Forwarding headers are interpreted only inside the explicit
+    # ingress boundary, for the configured proxy (see ragcore.mcp.ingress).
+    app = create_mcp_asgi_app(server, trusted_proxy_ips=settings.trusted_proxy_ips)
+    uvicorn.run(
+        app,
+        host=LISTEN_HOST,
+        port=settings.mcp_port,
+        proxy_headers=False,
+        log_level=settings.log_level.lower(),
+    )
 
 
 if __name__ == "__main__":

@@ -6,9 +6,12 @@ from uuid import UUID, uuid4
 
 from ragcore.api.v1.search.service import AuthorizationInputsProvider
 from ragcore.application.authorization import AuthorizationService
-from ragcore.application.retrieval.authorization import RetrievalAuthorizationService
-from ragcore.domain.authorization import Permission, Principal
-from ragcore.domain.control import ProviderKind, SpaceOperation
+from ragcore.application.retrieval.authorization import (
+    RetrievalAuthorizationError,
+    RetrievalAuthorizationService,
+)
+from ragcore.domain.authorization import AuthorizationError, Permission, Principal
+from ragcore.domain.control import KnowledgeSpace, ProviderKind, SpaceOperation
 
 from .executor import QueryLabExecutionRequest, QueryLabExecutor
 from .models import (
@@ -55,6 +58,35 @@ class QueryLabService:
         return self._authorization.can(
             principal, Permission.RETRIEVAL_INSPECT, resource_workspace_id=principal.workspace_id
         )
+
+    async def searchable_spaces(self, principal: Principal) -> tuple[KnowledgeSpace, ...]:
+        """Spaces a run by this principal could search; the form's catalog scope.
+
+        Every workspace space is requested explicitly and narrowed by the same
+        ``RetrievalAuthorizationService`` a run uses, so the result is granted
+        ∩ active ∩ policy-compatible. No role bypasses it: a PLATFORM_ADMIN
+        holds every permission yet, like its runs, sees only spaces it has a
+        search grant for. A principal who may not use Query Lab or search at
+        all gets nothing, so no space, source or document name is revealed.
+        """
+
+        if not self.can_use(principal):
+            return ()
+        inputs = await self._inputs.load(principal)
+        try:
+            scope = self._retrieval_authorization.resolve(
+                principal=principal,
+                spaces=inputs.spaces,
+                grants=inputs.grants,
+                user_grants=inputs.user_grants,
+                application=inputs.application,
+                requested_space_ids=tuple(space.id for space in inputs.spaces),
+                operation=SpaceOperation.SEARCH,
+                provider=ProviderKind.LOCAL,
+            )
+        except (AuthorizationError, RetrievalAuthorizationError):
+            return ()
+        return tuple(space for space in inputs.spaces if space.id in scope.effective_space_ids)
 
     async def run(self, principal: Principal, query: QueryLabQuery) -> QueryLabTrace:
         self._authorization.authorize(

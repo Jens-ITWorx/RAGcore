@@ -22,6 +22,8 @@
 - profiles/evaluation runs;
 - audit events.
 
+De server-rendered answer workspace (`/admin/answers`, M10-04) is geen nieuwe API: het is een HTML-oppervlak voor mensen dat dezelfde `AnswerService` als `POST /v1/answers` gebruikt. Het contract van `/v1/answers` (statuscodes, foutcodes, streaming) is ongewijzigd; intern draagt een generatie- of validatiefout na contextassemblage nu het al geautoriseerde contextpakket mee, zodat de workspace het zoekbewijs kan tonen zonder opnieuw te zoeken.
+
 ## Async operations
 
 Upload, sync, reindex en evaluatie leveren `202 Accepted` met job ID en status URL. Jobstatus bevat typed state, progress en sanitized failure.

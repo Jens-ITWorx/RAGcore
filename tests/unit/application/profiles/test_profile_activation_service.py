@@ -130,6 +130,16 @@ class InMemoryIndexOperationStore:
     ) -> None:
         return None
 
+    async def renew_lease(
+        self,
+        operation_id: UUID,
+        owner_token: str,
+        *,
+        now: datetime,
+        lease_duration: timedelta,
+    ) -> bool:
+        return self._rows[operation_id]["status"] == IndexOperationStatus.IN_PROGRESS
+
     async def finish(
         self,
         operation_id: UUID,

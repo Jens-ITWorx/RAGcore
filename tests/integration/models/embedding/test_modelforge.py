@@ -12,7 +12,7 @@ from ragcore.domain.models import EmbeddingProfile, EmbeddingProvider
 from ragcore.infrastructure.models import EmbeddingProviderError, ModelForgeEmbeddingAdapter
 
 
-def profile() -> EmbeddingProfile:
+def profile(*, max_batch_size: int = 2) -> EmbeddingProfile:
     return EmbeddingProfile(
         id=uuid4(),
         profile="modelforge-rag",
@@ -24,7 +24,7 @@ def profile() -> EmbeddingProfile:
         context_limit=8192,
         tokenizer="capability-managed",
         data_policy=DataPolicy.LOCAL_ONLY,
-        max_batch_size=2,
+        max_batch_size=max_batch_size,
         max_retries=1,
         embedding_space_id=uuid4(),
     )
@@ -89,6 +89,28 @@ async def test_capability_first_batch_auth_space_and_correlation(tmp_path: Path)
     )
     assert evidence.total_ms >= evidence.gateway_round_trip_ms >= 0
     assert evidence.preparation_ms >= 0 and evidence.response_validation_ms >= 0
+
+
+@pytest.mark.asyncio
+async def test_oversized_profile_batches_keep_input_order(tmp_path: Path) -> None:
+    item = profile(max_batch_size=32)
+    texts = [f"document {number}" for number in range(17)]
+    batches: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        batch = json.loads(request.content)["input"]
+        assert len(batch) <= 8
+        batches.append(batch)
+        return httpx.Response(200, json=response(item, [[1.0, 0.0, 0.0]] * len(batch)))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = ModelForgeEmbeddingAdapter(
+            item, client, base_url="http://modelforge:8000", credential_file=credential(tmp_path)
+        )
+        result = await adapter.embed(texts)
+
+    assert batches == [texts[:8], texts[8:16], texts[16:]]
+    assert len(result) == len(texts)
 
 
 @pytest.mark.asyncio

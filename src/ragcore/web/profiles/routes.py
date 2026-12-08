@@ -2,11 +2,9 @@
 
 Read-only visibility plus a safe reversal action only: listing decisions and
 rolling one back never needs a content source or a smoke runner, so both are
-sound to expose directly over HTTP. Running a *new* comparison/activation
-needs a real ``AuthoritativeIndexSource``/``GoldenSmokeRunner`` for the
-candidate build, which nothing in this codebase provides yet (the same gap
-``IndexBuildService`` itself has always had) -- that call is for an ops
-process with those inputs in hand, not this screen.
+sound to expose directly over HTTP. Building a candidate collection from the
+authoritative content is an operator-started worker job on its own page
+(``rebuilds.py``, M11-02); promoting one is a separate cutover (M11-06).
 """
 
 from __future__ import annotations
@@ -18,6 +16,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import SQLAlchemyError
 
 from ragcore.application.profiles import (
     ActivationDecisionNotFoundError,
@@ -87,6 +86,22 @@ def _not_found(request: Request, principal: Principal) -> HTMLResponse:
     )
 
 
+def _unavailable(request: Request, principal: Principal) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request=request,
+        name="error.html",
+        context=_context(
+            request,
+            principal=principal,
+            state="error",
+            message="Profile activation decisions could not be loaded. Try again later.",
+            return_url="/admin/profiles",
+            return_label="Return to Profile Activation",
+        ),
+        status_code=503,
+    )
+
+
 def _conflict(request: Request, principal: Principal, message: str) -> HTMLResponse:
     return templates.TemplateResponse(
         request=request,
@@ -110,7 +125,10 @@ async def profiles_page(
 ) -> HTMLResponse:
     if not _is_platform_admin(principal):
         return _forbidden(request, principal)
-    decisions = await service.list_recent(limit=25)
+    try:
+        decisions = await service.list_recent(limit=25)
+    except SQLAlchemyError:
+        return _unavailable(request, principal)
     return templates.TemplateResponse(
         request=request,
         name="profiles/list.html",
@@ -137,7 +155,12 @@ async def rollback_decision(
         )
     except AlreadyRolledBackError:
         return _conflict(request, principal, "This decision has already been rolled back.")
-    decisions = await service.list_recent(limit=25)
+    except SQLAlchemyError:
+        return _unavailable(request, principal)
+    try:
+        decisions = await service.list_recent(limit=25)
+    except SQLAlchemyError:
+        return _unavailable(request, principal)
     return templates.TemplateResponse(
         request=request,
         name="profiles/list.html",

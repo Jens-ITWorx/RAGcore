@@ -2,7 +2,7 @@
 {% from "_page_header.html" import page_header %}
 {% from "_components.html" import badge, field %}
 {% block content %}
-{{ page_header("Query Lab", "Run a query through the production retrieval pipeline and see why each chunk was found and why it ranks where it does: authorization, dense and sparse candidates, RRF fusion, context assembly, answerability and per-stage timings. Scores are ranking signals, not probabilities.") }}
+{{ page_header("Query Lab", "Run a query through the production retrieval pipeline and follow it stage by stage: what you asked versus what you may search, dense and sparse candidates, deterministic RRF fusion, context assembly and answerability, each with its timing and immutable citation. Scores are ranking signals, not probabilities.") }}
 
 <div class="grid grid-cols-1 xl:grid-cols-3 gap-md items-start">
   <section aria-labelledby="query-form-heading" class="glass-panel rounded-lg p-lg xl:col-span-1 xl:sticky xl:top-[76px]">
@@ -15,7 +15,7 @@
     {% endif %}
     <form method="post" action="/admin/query-lab/run" class="flex flex-col gap-md">
       {% call field("query", "Query text") %}
-        <textarea id="query" name="query" required maxlength="8000" rows="4" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">{{ trace.query if trace else "" }}</textarea>
+        <textarea id="query" name="query" required maxlength="8000" rows="4" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">{{ query_text }}</textarea>
       {% endcall %}
       <div class="grid grid-cols-2 gap-md">
         {% call field("profile", "Retrieval profile") %}
@@ -28,7 +28,7 @@
         {% endcall %}
       </div>
 
-      {% call field("space_ids", "Knowledge spaces", "Only spaces you are granted are ever searched; leave empty for all granted spaces.") %}
+      {% call field("space_ids", "Knowledge spaces", "Select the spaces to search. Only spaces you are granted are ever searched; with nothing selected, nothing is searched.") %}
         <select id="space_ids" name="space_ids" multiple size="{{ [catalog.spaces | length, 5] | min if catalog.spaces else 2 }}" class="input-dark w-full rounded-DEFAULT py-sm px-md text-body-md font-body-md">
           {% for space_id, name in catalog.spaces %}<option value="{{ space_id }}" {{ "selected" if (space_id | string) in selected.get("space_ids", []) else "" }}>{{ name }}</option>{% else %}<option disabled>No spaces available</option>{% endfor %}
         </select>
@@ -84,16 +84,34 @@
         <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
         Run query
       </button>
+      {% if trace or guidance %}<a href="#lab-results" class="lab-skip-link">Jump to results</a>{% endif %}
     </form>
   </section>
 
-  <section id="lab-results" aria-labelledby="lab-results-heading" class="glass-panel rounded-lg p-lg xl:col-span-2">
+  <section id="lab-results" aria-labelledby="lab-results-heading" class="glass-panel rounded-lg p-lg xl:col-span-2 lab-results">
     <h2 id="lab-results-heading" class="text-headline-md font-headline-md text-on-surface mb-md">Retrieval inspector</h2>
-    {% if trace is none %}
-    <p role="status" class="text-body-md font-body-md text-on-surface-variant">Run a query above to inspect the retrieval pipeline.</p>
-    {% else %}
 
-    {#- Summary -#}
+    {#- 1. Outcome: what happened and what to do next. No nested <div>s. -#}
+    {% if guidance %}
+    <div id="lab-outcome" class="lab-outcome lab-outcome--{{ guidance.tone }}" role="{{ 'alert' if guidance.is_alert else 'status' }}" data-run-state="{{ guidance.state }}">
+      <h3 class="lab-outcome__title"><span class="material-symbols-outlined" aria-hidden="true">{{ {"ok": "check_circle", "warn": "warning", "error": "error", "info": "info"}.get(guidance.tone, "info") }}</span>{{ guidance.title }}</h3>
+      <p class="lab-outcome__message">{{ guidance.message }}</p>
+      {% if guidance.codes %}<p class="lab-outcome__codes">Codes: {% for code in guidance.codes %}<code>{{ code }}</code>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+      {% if guidance.actions %}
+      <ul class="lab-outcome__actions" aria-label="Next actions">
+        {% for action in guidance.actions %}<li><a href="{{ action.href }}">{{ action.label }}</a></li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if guidance.evidence_available and guidance.state != "evidence" %}<p class="lab-outcome__note">The evidence this run did produce is shown below.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    {% if trace is none %}
+    {% if not guidance %}<p role="status" class="text-body-md font-body-md text-on-surface-variant">Run a query above to inspect the retrieval pipeline.</p>{% endif %}
+    {% else %}
+    {% set filters = trace.effective_filters %}
+
+    {#- 2. Summary -#}
     <div role="group" aria-label="Run summary" class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-md bg-background border border-[#1E293B] rounded-DEFAULT p-md mb-md">
       <div>
         <p class="text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider mb-1">Answerability</p>
@@ -116,139 +134,193 @@
         {{ badge("Yes", "error") if trace.degraded else badge("No", "ok") }}
       </div>
       <div>
-        <p class="text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider mb-1">Latency</p>
+        <p class="text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider mb-1">Stage time</p>
         <span class="text-code-md font-code-md text-on-surface">{{ "%.1f" | format(trace.timings_ms.values() | sum) }} ms</span>
-        <p class="text-body-sm font-body-sm text-on-surface-variant">profile {{ trace.profile }}</p>
+        <p class="text-body-sm font-body-sm text-on-surface-variant">sum of stages · profile {{ trace.profile }}</p>
       </div>
     </div>
 
-    {% if trace.degraded %}
-    <p role="alert" class="text-body-md font-body-md text-error bg-error-container/20 border-l-4 border-error rounded-DEFAULT p-md mb-md">
-      <strong>Degraded run.</strong> Codes: {{ trace.degradation_codes | join(", ") if trace.degradation_codes else "none" }}
-    </p>
-    {% endif %}
-    {% if not trace.fusion.candidates and not trace.degraded %}
-    <p role="status" class="text-body-md font-body-md text-on-surface-variant bg-surface-variant/40 border border-[#1E293B] rounded-DEFAULT p-md mb-md">Zero results: no published chunk in the effective spaces matched the query and filters.</p>
-    {% endif %}
+    {#- 3. Stage map: the pipeline in order, each step linking to its section -#}
+    {% macro stage(number, name, detail, href, ms=None) -%}
+    <li class="lab-stage">
+      <a href="{{ href }}" class="lab-stage__link">
+        <span class="lab-stage__number" aria-hidden="true">{{ number }}</span>
+        <span class="lab-stage__name">{{ name }}</span>
+        <span class="lab-stage__detail">{{ detail }}</span>
+        {% if ms is not none %}<span class="lab-stage__time">{{ "%.1f" | format(ms) }} ms</span>{% endif %}
+      </a>
+    </li>
+    {%- endmacro %}
+    {% set t = trace.timings_ms %}
+    <nav id="lab-stages" class="lab-stages" aria-label="Retrieval stages">
+      <ol>
+        {{ stage(1, "Scope", (filters.effective_space_ids | length) ~ " searched · " ~ ((filters.requested_space_ids | length) ~ " requested"), "#lab-scope") }}
+        {{ stage(2, "Query embedding", trace.revisions.embedding_profile or "no profile", "#lab-trace", t.get("embed_query")) }}
+        {{ stage(3, "Dense candidates", (trace.dense_candidates | length) ~ " found", "#lab-backends", t.get("dense_search")) }}
+        {{ stage(4, "Sparse candidates", (trace.sparse_candidates | length) ~ " found", "#lab-backends", t.get("sparse_search")) }}
+        {{ stage(5, "RRF fusion", (trace.fusion.candidates | length) ~ " ranked" ~ ((", " ~ trace.fusion.suppressed_count ~ " suppressed") if trace.fusion.suppressed_count else ""), "#lab-ranking") }}
+        {{ stage(6, "Parent context", (trace.context.block_count ~ " blocks · " ~ trace.context.token_count ~ "/" ~ trace.context.max_context_tokens ~ " tokens") if filters.effective_space_ids else "not run", "#lab-context", ((t.get("parent_expansion", 0) + t.get("context_assembly", 0)) if ("parent_expansion" in t or "context_assembly" in t) else none)) }}
+        {{ stage(7, "Answerability", trace.answerability.status | replace("_", " "), "#lab-answerability", t.get("answerability")) }}
+      </ol>
+    </nav>
 
-    {#- Authorization & filters -#}
-    <details open class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Effective authorization &amp; filters</summary>
-      <div class="p-md border-t border-[#1E293B] text-body-sm font-body-sm text-on-surface-variant space-y-1">
-        <p><strong class="text-on-surface">Requested spaces:</strong> <span class="text-code-sm font-code-sm">{{ trace.effective_filters.requested_space_ids | join(", ") or "all granted" }}</span></p>
-        <p><strong class="text-on-surface">Effective spaces (server-computed):</strong> <span class="text-code-sm font-code-sm">{{ trace.effective_filters.effective_space_ids | join(", ") or "none" }}</span></p>
-        <p><strong class="text-on-surface">Denied / not granted:</strong> <span class="text-code-sm font-code-sm">{{ trace.effective_filters.denied_space_ids | join(", ") or "none" }}</span></p>
-        <p><strong class="text-on-surface">Trust-required spaces:</strong> <span class="text-code-sm font-code-sm">{{ trace.effective_filters.trust_required_space_ids | join(", ") or "none" }}</span></p>
-        <p><strong class="text-on-surface">Content types applied:</strong> {{ trace.effective_filters.applied_content_types | join(", ") or "none" }}</p>
-        <p><strong class="text-on-surface">Languages applied:</strong> {{ trace.effective_filters.applied_languages | join(", ") or "none" }}</p>
-        <p>Source, document and trust-level filters are applied server-side in the same Qdrant filter as the space scope.</p>
+    {#- 4. Scope -#}
+    <details id="lab-scope" open class="lab-section">
+      <summary class="lab-section__summary">Effective authorization — requested versus searched scope</summary>
+      <div class="lab-section__body">
+        <p class="lab-section__lead">The server computes the effective scope as requested ∩ granted ∩ active ∩ policy-compatible. Only effective spaces are ever searched{% if not filters.requested_space_ids and not filters.effective_space_ids %}; no space was requested, so nothing was searched{% elif not filters.requested_space_ids %}; no space was requested, so the calling application's default spaces were used{% endif %}.</p>
+        <table class="lab-table" data-mobile-records="scope">
+          <caption class="sr-only">Requested versus effective knowledge spaces</caption>
+          <thead>
+            <tr>
+              <th scope="col">Knowledge space</th>
+              <th scope="col">Requested</th>
+              <th scope="col">Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in scope_rows %}
+            <tr>
+              <th scope="row" data-label="Space"><span title="{{ row.space_id }}">{{ row.label }}</span></th>
+              <td data-label="Requested">{{ "Yes" if row.requested else "No — granted default" }}</td>
+              <td data-label="Outcome">{% if row.searched %}{{ badge("Searched", "ok") }}{% if row.trust_required %} {{ badge("Trust required", "info") }}{% endif %}{% else %}{{ badge("Not searched", "warn") }} <span class="lab-muted">not granted to you, inactive or not policy-compatible</span>{% endif %}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" data-label="Outcome">No knowledge space was searched.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <ul class="lab-facts">
+          <li><strong>Content types applied:</strong> {{ filters.applied_content_types | join(", ") or "none" }}{% if filters.requested_content_types and filters.requested_content_types != filters.applied_content_types %} (requested: {{ filters.requested_content_types | join(", ") }}){% endif %}</li>
+          <li><strong>Languages applied:</strong> {{ filters.applied_languages | join(", ") or "none" }}{% if filters.requested_languages and filters.requested_languages != filters.applied_languages %} (requested: {{ filters.requested_languages | join(", ") }}){% endif %}</li>
+          <li>Source, document and trust-level filters are applied server-side in the same Qdrant filter as the space scope.</li>
+        </ul>
       </div>
     </details>
 
-    {#- Candidates -#}
-    <details class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Candidates — dense ({{ trace.dense_candidates | length }})</summary>
-      <div class="border-t border-[#1E293B]">
-        {% set candidate_list = trace.dense_candidates %}{% set fused = false %}
-        {% include "query_lab/_candidate_table.html" %}
-      </div>
-    </details>
-    <details class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Candidates — sparse ({{ trace.sparse_candidates | length }})</summary>
-      <div class="border-t border-[#1E293B]">
-        {% set candidate_list = trace.sparse_candidates %}{% set fused = false %}
-        {% include "query_lab/_candidate_table.html" %}
-      </div>
-    </details>
-
-    {#- Fusion -#}
-    <details open class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Fusion — RRF ranking ({{ trace.fusion.candidates | length }}{% if trace.fusion.suppressed_count %}, {{ trace.fusion.suppressed_count }} suppressed as duplicate or over the per-document cap{% endif %})</summary>
-      <div class="border-t border-[#1E293B]">
-        <p class="px-md py-sm text-body-sm font-body-sm text-on-surface-variant">RRF score = Σ 1 / (k + rank) over the backends that returned the chunk. A chunk found by both backends outranks one found by only one at the same rank. This fused order is the real ranking: no reranker is active in this deployment.</p>
+    {#- 5. Ranking: the fused order is the result -#}
+    <details id="lab-ranking" open class="lab-section">
+      <summary class="lab-section__summary">Fusion — RRF ranking of the evidence ({{ trace.fusion.candidates | length }}{% if trace.fusion.suppressed_count %}, {{ trace.fusion.suppressed_count }} suppressed as duplicate or over the per-document cap{% endif %})</summary>
+      <div class="lab-section__body">
+        <p class="lab-section__lead">RRF score = Σ 1 / (k + rank) over the backends that returned the chunk, with k = {{ rrf_k }}. A chunk found by both backends outranks one found by only one at the same rank. The order is deterministic for the same candidates.{% if not rerank_active %} This fused order is the real ranking: no reranker is active in this deployment.{% endif %}</p>
         {% set candidate_list = trace.fusion.candidates %}{% set fused = true %}
         {% include "query_lab/_candidate_table.html" %}
       </div>
     </details>
 
     {% if rerank_active %}
-    <details class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Reranking ({{ trace.rerank.state }})</summary>
-      <div class="border-t border-[#1E293B]">
-        {% if trace.rerank.degradation_code %}<p class="text-code-sm font-code-sm text-primary px-md pt-sm">Degradation code: {{ trace.rerank.degradation_code }}</p>{% endif %}
+    <details id="lab-rerank" class="lab-section">
+      <summary class="lab-section__summary">Reranking ({{ trace.rerank.state }})</summary>
+      <div class="lab-section__body">
+        {% if trace.rerank.degradation_code %}<p class="lab-section__lead">Degradation code: <code>{{ trace.rerank.degradation_code }}</code></p>{% endif %}
         {% set candidate_list = trace.rerank.candidates %}{% set fused = false %}
         {% include "query_lab/_candidate_table.html" %}
       </div>
     </details>
     {% endif %}
 
-    {#- Context -#}
-    <details class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Context — assembly &amp; parent expansion</summary>
-      <div class="p-md border-t border-[#1E293B] text-body-sm font-body-sm text-on-surface-variant space-y-1">
-        <p>Token budget: <span class="text-code-sm font-code-sm">{{ trace.context.token_count }} / {{ trace.context.max_context_tokens }}</span> · Blocks: {{ trace.context.block_count }} · Citations in context: {{ trace.context.citation_ids | length }}</p>
-        <p>Parent expansions applied: {{ trace.parent_expansion.expanded_count }} · Skipped: {{ trace.parent_expansion.skipped_count }} · Expansion tokens: {{ trace.parent_expansion.total_expansion_tokens }}</p>
+    {#- 6. Backends -#}
+    <details id="lab-backends" class="lab-section">
+      <summary class="lab-section__summary">Backend candidates — dense ({{ trace.dense_candidates | length }}) and sparse ({{ trace.sparse_candidates | length }})</summary>
+      <div class="lab-section__body">
+        <h3 class="lab-section__heading">Dense (semantic similarity)</h3>
+        {% set candidate_list = trace.dense_candidates %}{% set fused = false %}
+        {% include "query_lab/_candidate_table.html" %}
+        <h3 class="lab-section__heading">Sparse (term match)</h3>
+        {% set candidate_list = trace.sparse_candidates %}{% set fused = false %}
+        {% include "query_lab/_candidate_table.html" %}
       </div>
-      <div class="overflow-x-auto border-t border-[#1E293B]">
-        <table class="w-full text-left border-collapse">
-          <caption class="sr-only">Citations included in the final context</caption>
-          <thead class="bg-[#0F172A]">
+    </details>
+
+    {#- 7. Context and versioned citations -#}
+    <details id="lab-context" class="lab-section">
+      <summary class="lab-section__summary">Context assembly and citations ({{ trace.citations | length }})</summary>
+      <div class="lab-section__body">
+        <ul class="lab-facts">
+          {% if filters.effective_space_ids %}
+          <li><strong>Token budget:</strong> <code>{{ trace.context.token_count }} / {{ trace.context.max_context_tokens }}</code> · {{ trace.context.block_count }} blocks · {{ trace.context.citation_ids | length }} citations in context</li>
+          {% else %}
+          <li><strong>Context assembly:</strong> not run, because no knowledge space was searched.</li>
+          {% endif %}
+          <li><strong>Parent expansion:</strong> {{ trace.parent_expansion.expanded_count }} applied · {{ trace.parent_expansion.skipped_count }} skipped · {{ trace.parent_expansion.total_expansion_tokens }} expansion tokens</li>
+        </ul>
+        <table class="lab-table" data-mobile-records="citations">
+          <caption class="sr-only">Immutable, versioned citations in the final context</caption>
+          <thead>
             <tr>
-              <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Provenance</th>
-              <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Excerpt</th>
+              <th scope="col">Citation</th>
+              <th scope="col">Version</th>
+              <th scope="col">Location</th>
+              <th scope="col">Excerpt</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-[#1E293B] text-body-md font-body-md text-on-surface">
+          <tbody>
             {% for citation in trace.citations %}
-            <tr class="table-row-hover transition-colors align-top">
-              <th scope="row" class="py-sm px-md font-body-md">
-                <p class="text-on-surface">{{ citation.display or citation.document_title or ("Document " ~ (citation.document_id | string)[:8] ~ "…") }}</p>
-                <p class="text-body-sm font-body-sm text-on-surface-variant">{% if citation.source_name %}{{ citation.source_name }} · {% endif %}<span class="text-code-sm font-code-sm" title="{{ citation.source_uri }}">{{ citation.source_uri }}</span></p>
-                <p class="text-code-sm font-code-sm text-on-surface-variant" title="document {{ citation.document_id }} · chunk {{ citation.chunk_id }}">doc {{ (citation.document_id | string)[:8] }}… · chunk {{ (citation.chunk_id | string)[:8] }}…</p>
+            <tr id="citation-{{ citation.id }}">
+              <th scope="row" data-label="Citation">
+                <p class="lab-strong">{{ citation.display or citation.document_title or ("Document " ~ (citation.document_id | string)[:8] ~ "…") }}</p>
+                <p class="lab-muted">{% if citation.source_name %}{{ citation.source_name }} · {% endif %}<code>{{ citation.source_uri }}</code></p>
+                <p class="lab-muted"><code title="{{ citation.id }}">citation {{ (citation.id | string)[:8] }}…</code></p>
               </th>
-              <td class="py-sm px-md text-body-sm font-body-sm">{{ citation.excerpt_preview }}{% if citation.excerpt_truncated %} &hellip; (truncated){% endif %}</td>
+              <td data-label="Version">
+                <p><code class="lab-break">{{ citation.document_version_id }}</code></p>
+                <p class="lab-muted"><code title="{{ citation.excerpt_sha256 }}">sha256 {{ citation.excerpt_sha256[:12] }}…</code></p>
+                <p class="lab-muted">{{ citation.index_alias or "index unavailable" }} · {{ citation.profile_version or "profile unavailable" }}</p>
+              </td>
+              <td data-label="Location">{% for key, value in citation.location.items() %}{{ key | replace("_", " ") }} {{ value }}{{ " · " if not loop.last }}{% else %}<span class="lab-muted">not recorded</span>{% endfor %}<p class="lab-muted"><code title="document {{ citation.document_id }} · chunk {{ citation.chunk_id }}">chunk {{ (citation.chunk_id | string)[:8] }}…</code></p></td>
+              <td data-label="Excerpt">
+                <div class="retrieved-text">
+                  <p class="retrieved-text__label"><span class="material-symbols-outlined" aria-hidden="true">format_quote</span>Retrieved text · untrusted evidence</p>
+                  <blockquote class="retrieved-text__body" data-untrusted-content>{{ citation.excerpt_preview }}{% if citation.excerpt_truncated %}<span class="retrieved-text__truncated"> … (truncated)</span>{% endif %}</blockquote>
+                </div>
+              </td>
             </tr>
             {% else %}
-            <tr><td colspan="2" class="py-sm px-md text-on-surface-variant">No citations.</td></tr>
+            <tr><td colspan="4" data-label="Citations">No citations: nothing entered the final context.</td></tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
     </details>
 
-    {#- Answer -#}
-    <details class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Answer &amp; answerability</summary>
-      <div class="p-md border-t border-[#1E293B] text-body-sm font-body-sm text-on-surface-variant space-y-1">
-        <p>{{ badge(trace.answerability.status | replace("_", " "), "ok" if trace.answerability.status == "answerable" else "neutral") }} <span>(a category, not a confidence percentage)</span></p>
-        <p><strong class="text-on-surface">Reason codes:</strong> {{ trace.answerability.reasons | join(", ") }}</p>
-        <p>Evidence count: {{ trace.answerability.evidence_count }} &middot; Document diversity: {{ trace.answerability.document_diversity }} &middot; Source independence: {{ trace.answerability.source_independence }} &middot; Facet coverage: {{ "%.2f" | format(trace.answerability.facet_coverage_ratio) }} &middot; Thresholds version: {{ trace.answerability.thresholds_version }}</p>
-        <p>Generation is not run by Query Lab: it inspects retrieval and answerability; <span class="text-code-sm font-code-sm">/v1/answers</span> produces grounded answers from the same context.</p>
+    {#- 8. Answerability -#}
+    <details id="lab-answerability" class="lab-section">
+      <summary class="lab-section__summary">Answerability</summary>
+      <div class="lab-section__body">
+        <p>{{ badge(trace.answerability.status | replace("_", " "), "ok" if trace.answerability.status == "answerable" else "neutral") }} <span class="lab-muted">(a category, not a confidence percentage)</span></p>
+        <ul class="lab-facts">
+          <li><strong>Reasons:</strong> {% for reason in trace.answerability.reasons %}<span title="{{ reason }}">{{ reason | replace("_", " ") }}</span>{{ ", " if not loop.last }}{% endfor %}</li>
+          <li><strong>Evidence count:</strong> {{ trace.answerability.evidence_count }} · <strong>Document diversity:</strong> {{ trace.answerability.document_diversity }} · <strong>Source independence:</strong> {{ trace.answerability.source_independence }} · <strong>Facet coverage:</strong> {{ "%.2f" | format(trace.answerability.facet_coverage_ratio) }}</li>
+          <li><strong>Thresholds version:</strong> {{ trace.answerability.thresholds_version }}</li>
+        </ul>
+        <p class="lab-muted">Generation is not run by Query Lab: it inspects retrieval and answerability. <code>/v1/answers</code> produces grounded answers from the same context, and abstains when this classification does not allow an answer.</p>
       </div>
     </details>
 
-    {#- Trace -#}
-    <details class="border border-[#1E293B] rounded-DEFAULT mb-sm">
-      <summary class="cursor-pointer px-md py-sm text-body-md font-headline-md text-on-surface">Trace — timings &amp; revisions</summary>
-      <div class="p-md border-t border-[#1E293B] text-body-sm font-body-sm text-on-surface-variant">
-        <h3 class="text-body-md font-headline-md text-on-surface mb-1">Phase timings</h3>
-        <table class="text-code-sm font-code-sm mb-sm">
-          <caption class="sr-only">Per-stage timings in milliseconds</caption>
+    {#- 9. Trace -#}
+    <details id="lab-trace" class="lab-section">
+      <summary class="lab-section__summary">Trace — stage timings and revisions</summary>
+      <div class="lab-section__body">
+        <table class="lab-table lab-timings">
+          <caption class="lab-section__heading">Stage timings in pipeline order (ms). Dense and sparse search run side by side, so stage times are not additive wall-clock time.</caption>
+          <thead><tr><th scope="col">Stage</th><th scope="col">Time</th><th scope="col"><span class="sr-only">Relative to the slowest stage</span></th></tr></thead>
           <tbody>
-          {% for name, value in trace.timings_ms.items() %}
-          <tr><th scope="row" class="text-left pr-md font-normal text-on-surface-variant">{{ name }}</th><td class="text-right tabular-nums text-on-surface">{{ "%.1f" | format(value) }} ms</td></tr>
+          {% for item in stages %}
+          <tr><th scope="row">{{ item.label }} <code class="lab-muted">{{ item.key }}</code></th><td class="lab-num">{{ "%.1f" | format(item.elapsed_ms) }} ms</td><td><meter class="lab-meter" min="0" max="1" value="{{ "%.3f" | format(item.relative) }}" aria-hidden="true"></meter></td></tr>
+          {% else %}
+          <tr><td colspan="3">No stage ran.</td></tr>
           {% endfor %}
           </tbody>
         </table>
-        <h3 class="text-body-md font-headline-md text-on-surface mb-1">Revisions</h3>
-        <ul class="mb-sm space-y-0.5 text-code-sm font-code-sm">
-          <li>Embedding profile: {{ trace.revisions.embedding_profile or "unavailable" }}</li>
-          <li>Sparse profile: {{ trace.revisions.sparse_profile }}</li>
-          <li>Collection alias: {{ trace.revisions.collection_alias or "unavailable" }}</li>
-          {% if rerank_active %}<li>Reranker profile: {{ trace.revisions.reranker_profile or "unavailable" }}</li>{% endif %}
-          <li>Answerability thresholds: {{ trace.revisions.answerability_thresholds_version }}</li>
+        <h3 class="lab-section__heading">Revisions</h3>
+        <ul class="lab-facts">
+          <li>Embedding profile: <code>{{ trace.revisions.embedding_profile or "unavailable" }}</code></li>
+          <li>Sparse profile: <code>{{ trace.revisions.sparse_profile }}</code></li>
+          <li>Collection alias: <code>{{ trace.revisions.collection_alias or "unavailable" }}</code></li>
+          {% if rerank_active %}<li>Reranker profile: <code>{{ trace.revisions.reranker_profile or "unavailable" }}</code></li>{% endif %}
+          <li>Answerability thresholds: <code>{{ trace.revisions.answerability_thresholds_version }}</code></li>
+          <li>Retrieval run ID: <code>{{ trace.retrieval_run_id }}</code></li>
         </ul>
-        <p>Retrieval run ID: <span class="text-code-sm font-code-sm">{{ trace.retrieval_run_id }}</span></p>
       </div>
     </details>
 

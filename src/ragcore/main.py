@@ -14,7 +14,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from qdrant_client import AsyncQdrantClient
 from starlette.types import Scope
@@ -35,10 +35,13 @@ from ragcore.api.v1.search import router as search_router
 from ragcore.api.v1.search.presentation import CitationPresenter
 from ragcore.api.v1.search.service import SearchService
 from ragcore.api.v1.uploads import router as uploads_router
+from ragcore.application.answers import AnswerWorkspaceService
 from ragcore.application.audit import AuditEventService
 from ragcore.application.auth import SessionService, SignedTokenCodec
 from ragcore.application.authorization import AuthorizationService
 from ragcore.application.indexes import DerivedIndexStore, IndexBuildService
+from ragcore.application.indexes.rebuild_job import CollectionInspector, IndexRebuildService
+from ragcore.application.jobs import JobService
 from ragcore.application.limits import (
     ConcurrencyBudget,
     RateLimiter,
@@ -75,6 +78,7 @@ from ragcore.infrastructure.database.profiles import (
     PostgresEmbeddingSelectionStore,
 )
 from ragcore.infrastructure.health import ReadinessChecker, create_readiness_checker
+from ragcore.infrastructure.indexes.collections import collection_profile_for
 from ragcore.infrastructure.models.answer_generator import OllamaAnswerGenerator
 from ragcore.infrastructure.models.embedding_factory import create_embedding_adapter_factory
 from ragcore.infrastructure.models.persistence import JsonEmbeddingProfileStore
@@ -84,7 +88,10 @@ from ragcore.infrastructure.models.selection_verifier import (
 )
 from ragcore.infrastructure.qdrant.rebuild import QdrantRebuildStore
 from ragcore.infrastructure.qdrant.selection_verifier import QdrantEmbeddingSelectionVerifier
-from ragcore.infrastructure.retrieval.citations import PostgresCitationDetailLookup
+from ragcore.infrastructure.retrieval.citations import (
+    PostgresCitationDetailLookup,
+    TimeBoundedCitationDetailLookup,
+)
 from ragcore.infrastructure.retrieval.production_executor import (
     PostgresDocumentTitleLookup,
     ProductionContextExecutor,
@@ -94,8 +101,10 @@ from ragcore.infrastructure.retrieval.production_executor import (
 from ragcore.platform.logging import RequestCorrelationMiddleware, configure_logging
 from ragcore.platform.telemetry import configure_telemetry
 from ragcore.web import router as admin_router
+from ragcore.web.answer.dependencies import ControlPlaneAnswerDirectory
 from ragcore.web.auth import SessionAuthenticationMiddleware
 from ragcore.web.auth import router as auth_router
+from ragcore.web.auth.navigation import sign_in_redirect
 from ragcore.web.query_lab.dependencies import ControlPlaneAuthorizationInputsProvider
 from ragcore.web.query_lab.executor import PipelineQueryLabExecutor
 from ragcore.web.query_lab.service import QueryLabService
@@ -289,7 +298,12 @@ def create_app(
         )
 
     @application.exception_handler(ControlAPIProblem)
-    async def control_problem_handler(request: Request, error: ControlAPIProblem) -> JSONResponse:
+    async def control_problem_handler(
+        request: Request, error: ControlAPIProblem
+    ) -> JSONResponse | RedirectResponse:
+        redirect = sign_in_redirect(request, error.status)
+        if redirect is not None:
+            return redirect
         return _problem(
             request,
             status=error.status,
@@ -381,7 +395,9 @@ def create_app(
             embedding_adapter_factory=_embedding_adapter_factory,
             embedding_selection_resolver=application.state.embedding_selection_service,
             metrics=application.state.telemetry.metrics,
-            detail_lookup=PostgresCitationDetailLookup(application.state.session_factory),
+            detail_lookup=TimeBoundedCitationDetailLookup(
+                PostgresCitationDetailLookup(application.state.session_factory)
+            ),
         ),
     )
     _retrieval_pipeline = RetrievalPipeline(
@@ -403,7 +419,9 @@ def create_app(
         ),
     )
     application.state.citation_presenter = CitationPresenter(
-        PostgresCitationDetailLookup(application.state.session_factory)
+        TimeBoundedCitationDetailLookup(
+            PostgresCitationDetailLookup(application.state.session_factory)
+        )
     )
     application.state.context_application = ContextService(
         authorization=_retrieval_authorization,
@@ -427,6 +445,12 @@ def create_app(
             metrics=application.state.telemetry.metrics,
         ),
     )
+    application.state.answer_workspace_service = AnswerWorkspaceService(
+        authorization=AuthorizationService(),
+        directory=ControlPlaneAnswerDirectory(application.state.session_factory),
+        inputs=_authorization_inputs,
+        answers=application.state.answer_application,
+    )
     application.state.profile_activation_service = ProfileActivationService(
         index_builder=IndexBuildService(
             # QdrantRebuildStore's methods take the concrete CollectionProfile
@@ -439,6 +463,18 @@ def create_app(
             PostgresIndexOperationStore(application.state.session_factory),
         ),
         decisions=PostgresActivationDecisionStore(application.state.session_factory),
+    )
+    # The operator side of an authoritative shadow rebuild: it only checks
+    # and queues; the worker runs the build (M11-02).
+    _index_operations = PostgresIndexOperationStore(application.state.session_factory)
+    application.state.index_rebuild_service = IndexRebuildService(
+        profiles=_embedding_profile_store,
+        selection=application.state.embedding_selection_service,
+        # Same concrete-CollectionProfile caveat as the store above.
+        collections=cast(CollectionInspector, QdrantRebuildStore(application.state.qdrant_client)),
+        history=_index_operations,
+        jobs=JobService(PostgresJobRepository(application.state.session_factory)),
+        collection_for=collection_profile_for,
     )
     if settings.oidc_workspace_id is not None:
         application.state.auth_http_client = httpx.AsyncClient(follow_redirects=False)

@@ -596,6 +596,7 @@ class PipelineQueryLabExecutor:
             reason="selected_for_fusion" if included else "not_selected_by_fusion",
             document_title=detail.title if detail else None,
             source_name=detail.source_name if detail else None,
+            document_version_id=candidate.provenance.document_version_id,
         )
 
     def _fused_trace(
@@ -635,6 +636,7 @@ class PipelineQueryLabExecutor:
             rrf_sparse=(1.0 / (DEFAULT_RRF_K + sparse_rank)) if sparse_rank else None,
             document_title=detail.title if detail else None,
             source_name=detail.source_name if detail else None,
+            document_version_id=candidate.provenance.document_version_id,
         )
 
     async def _load_details(self, document_ids: set[UUID]) -> CitationDetails:
@@ -652,11 +654,15 @@ class PipelineQueryLabExecutor:
         return CitationTrace(
             id=citation.id,
             document_id=citation.document_id,
+            document_version_id=citation.document_version_id,
             chunk_id=citation.chunk_id,
             excerpt_preview=excerpt,
             excerpt_truncated=truncated,
+            excerpt_sha256=citation.excerpt_checksum,
             location=citation.location,
             source_uri=citation.source_uri,
+            index_alias=citation.index_alias,
+            profile_version=citation.profile_version,
             document_title=detail.title if detail else None,
             source_name=detail.source_name if detail else None,
             display=presented.display,

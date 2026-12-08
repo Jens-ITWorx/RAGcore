@@ -12,6 +12,7 @@ V1 gebruikt server-rendered Jinja2 + HTMX voor beheer en Query Lab. Dit houdt é
 - Destructieve acties tonen impact en vereisen bevestiging.
 - Langlopende acties tonen jobstatus en blijven na refresh volgen.
 - Query Lab verklaart retrieval in begrijpelijke lagen.
+- Query Lab-selectors (spaces, sources, documenttitels) tonen alleen spaces die de gebruiker kan doorzoeken: dezelfde effectieve scope als een run (gevraagd ∩ toegekend ∩ actief ∩ policy-compatibel), zonder uitzondering voor PLATFORM_ADMIN.
 - Geen gevoelige documenttekst in algemene dashboards.
 
 ## Accessibility
@@ -21,7 +22,41 @@ WCAG 2.2 AA-doel: keyboard navigation, zichtbare focus, labels, landmarks, contr
 De mobiele navigatie verplaatst focus bij openen naar de eerste link, houdt Tab
 binnen de drawer en herstelt focus naar de menuknop bij Escape. Het hoofdgebied
 is een expliciet skip-linkdoel. Controls hebben op compacte viewports minimaal
-44 px bedieningshoogte; status blijft steeds als tekst beschikbaar.
+44 px bedieningshoogte; status blijft steeds als tekst beschikbaar. Losstaande
+doelen (links buiten lopende tekst, kopieerknoppen, breadcrumbs) zijn op elk
+formaat minimaal 24 × 24 px (WCAG 2.2, 2.5.8). De toegankelijke naam van een
+control bevat altijd zijn zichtbare label (2.5.3).
+
+## Prestatie- en assetbudgetten (M10-05)
+
+Gemeten per bezochte route bij een koude lading (geen cache), ongecomprimeerde
+bytes, in de echte browser:
+
+| Budget | Grens |
+|---|---|
+| Externe (niet-lokale) requests | 0 — fonts, iconen, CSS en JS komen uit `/static` |
+| Totale first-load per route | ≤ 700 KB, waarvan fonts ≤ 400 KB |
+| HTML-document per route | ≤ 150 KB |
+| CSS totaal | ≤ 100 KB |
+| JavaScript totaal | ≤ 25 KB, geen framework-runtime |
+| Server-responstijd (TTFB) op de loopback-fixture | ≤ 250 ms |
+| Interactielatency (drawer, sectie openen, linkfocus) | ≤ 100 ms tot zichtbaar resultaat |
+| Console en resources | geen console-errors, geen 4xx/5xx voor assets |
+
+Overschrijding is een defect van de wijziging die het veroorzaakt, niet een
+reden om de grens bij te stellen.
+
+TTFB geldt voor een warme route. De eerste aanvraag van een route na een
+procesherstart bouwt eenmalig de FastAPI-routestate op (gemeten 110–265 ms);
+een uitgevallen dependency begrenst het dashboard op de readiness-time-out van
+1 s per probe. Beide zijn begrensd en geen regressie van een scherm.
+
+## Toegang en sessie (M10-05)
+
+Een browsernavigatie (`GET`, `Accept: text/html`) naar een beheerscherm zonder
+geldige sessie krijgt een 303 naar `/login` in plaats van een JSON-probleem;
+API-calls, formulier-posts en niet-HTML-clients houden de stabiele 401. Het doel
+is altijd het vaste `/login`, nooit een door de aanroeper opgegeven URL.
 
 ## Dashboard als capability map
 

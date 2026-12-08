@@ -36,6 +36,7 @@ from ragcore.domain.models import (
 from ragcore.infrastructure.database import create_database_engine, create_session_factory
 from ragcore.infrastructure.database.profiles import PostgresEmbeddingSelectionStore
 from ragcore.infrastructure.models.embedding_factory import create_embedding_adapter_factory
+from ragcore.infrastructure.models.modelforge import MODELFORGE_EMBEDDING_V1_MAX_BATCH
 from ragcore.infrastructure.models.persistence import JsonEmbeddingProfileStore
 from ragcore.infrastructure.models.selection_verifier import (
     CompositeEmbeddingSelectionVerifier,
@@ -194,7 +195,7 @@ def _manifest_profile(
             context_limit=8_192,
             tokenizer="capability-managed",
             data_policy=DataPolicy.LOCAL_ONLY,
-            max_batch_size=32,
+            max_batch_size=MODELFORGE_EMBEDDING_V1_MAX_BATCH,
             normalization=NormalizationMode.L2,
             embedding_space_id=space_id,
         )

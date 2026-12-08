@@ -142,4 +142,20 @@ def test_main_exits_zero_for_a_safe_configuration(tmp_path: Path, monkeypatch) -
             "state root ownership", blocking=True, passed=True, detail="skipped for test"
         ),
     )
+    # Free disk and RAM are properties of the machine running the test, not of
+    # the configuration under test; a small CI runner must not fail this case.
+    monkeypatch.setattr(
+        preflight,
+        "check_disk_space",
+        lambda *_a, **_k: preflight.CheckResult(
+            "disk space", blocking=True, passed=True, detail="skipped for test"
+        ),
+    )
+    monkeypatch.setattr(
+        preflight,
+        "check_ram",
+        lambda *_a, **_k: preflight.CheckResult(
+            "available RAM", blocking=True, passed=True, detail="skipped for test"
+        ),
+    )
     assert preflight.main() == 0

@@ -41,7 +41,7 @@
 
 {{ operations_journey(source_url="/admin/sources/" ~ source.id, source_label=source.name, document_url="/admin/documents?source_id=" ~ source.id, current="source") }}
 
-<nav aria-label="Source sections" class="flex flex-wrap gap-xs mb-md border-b border-[#1E293B]">
+<nav aria-label="Source sections" class="detail-tabs flex flex-wrap gap-xs mb-md border-b border-[#1E293B]">
   {% for anchor, label in [("overview", "Overview"), ("configuration", "Configuration"), ("documents", "Documents"), ("sync-history", "Sync history")] %}
   <a href="#{{ anchor }}" class="px-md py-sm text-body-md font-headline-md text-on-surface-variant hover:text-primary border-b-2 border-transparent hover:border-primary">{{ label }}</a>
   {% endfor %}

@@ -25,6 +25,7 @@ MAX_CITATIONS = 20
 MAX_TIMINGS = 32
 
 _SAFE_CODE = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_PROFILE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 
@@ -169,6 +170,9 @@ class CandidateTrace:
     rrf_sparse: float | None = None
     document_title: str | None = None
     source_name: str | None = None
+    # The immutable document version the chunk was indexed from, so a result
+    # is traceable to the exact version its citation pins.
+    document_version_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if type(self.rank) is not int or self.rank < 1:
@@ -272,13 +276,24 @@ class AnswerabilityTrace:
 
 @dataclass(frozen=True, slots=True)
 class CitationTrace:
+    """One immutable, versioned citation as the final context pins it.
+
+    ``document_version_id`` and ``excerpt_sha256`` are what make the citation
+    versioned: a later document version never changes them. ``index_alias``
+    and ``profile_version`` record which index and profile produced it.
+    """
+
     id: UUID
     document_id: UUID
+    document_version_id: UUID
     chunk_id: UUID
     excerpt_preview: str
     excerpt_truncated: bool
+    excerpt_sha256: str
     location: Mapping[str, int | str]
     source_uri: str
+    index_alias: str | None = None
+    profile_version: str | None = None
     document_title: str | None = None
     source_name: str | None = None
     display: str | None = None
@@ -286,6 +301,8 @@ class CitationTrace:
     def __post_init__(self) -> None:
         if len(self.excerpt_preview) > MAX_EXCERPT_PREVIEW_CHARS:
             raise ValueError("citation trace excerpt exceeds its bound")
+        if not _SHA256_HEX.fullmatch(self.excerpt_sha256):
+            raise ValueError("citation trace excerpt_sha256 must be a sha256 hex digest")
 
 
 @dataclass(frozen=True, slots=True)

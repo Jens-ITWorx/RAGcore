@@ -120,6 +120,23 @@ class AnswerApplicationError(RuntimeError):
         super().__init__(message)
 
 
+class AnswerGenerationError(AnswerApplicationError):
+    """Generation failed or its output was rejected *after* context assembled.
+
+    Carries the already-assembled, already-authorized ``ContextPackage`` so a
+    caller can still present the retrieved evidence (search stays useful
+    when generation is down) without retrieving again. HTTP mapping is
+    unchanged: it is still an ``AnswerApplicationError`` with the same code.
+    """
+
+    def __init__(self, code: str, package: ContextPackage, *, reason: str | None = None) -> None:
+        super().__init__(code, "answer generation failed")
+        self.package = package
+        # The concrete cause behind ``code`` (e.g. ``unsupported_claim``
+        # behind ``validation_retries_exhausted``), for human presentation.
+        self.reason = reason if reason and _SAFE_CODE.fullmatch(reason) else code
+
+
 class AnswerDebugNotAllowedError(AnswerApplicationError):
     def __init__(self) -> None:
         super().__init__("debug_not_allowed", "debug output is restricted")
@@ -264,10 +281,12 @@ class AnswerService:
                 max_retries=query.max_retries,
             )
         except ValidationError as error:
-            raise AnswerApplicationError(error.code) from error
+            raise AnswerGenerationError(
+                error.code, package, reason=getattr(error, "last_code", None)
+            ) from error
         except Exception as error:
             logger.error("answer_generator_failed")
-            raise AnswerApplicationError("generation_unavailable") from error
+            raise AnswerGenerationError("generation_unavailable", package) from error
 
         return AnswerResult(
             answer_id=uuid4(),
@@ -473,6 +492,7 @@ __all__ = [
     "AnswerClaimData",
     "AnswerDebugNotAllowedError",
     "AnswerEventType",
+    "AnswerGenerationError",
     "AnswerGenerator",
     "AnswerQuery",
     "AnswerResult",

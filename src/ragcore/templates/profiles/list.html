@@ -3,6 +3,8 @@
 {% block content %}
 {{ page_header(title, "Decision ledger for model and system profile deployments. Every row is an immutable comparison/activation decision: which baseline and candidate profile were compared, whether the activation gate passed, and whether the resulting Qdrant alias change was later rolled back. Activating a new candidate profile is an ops-tool action, not a browser form -- this screen shows the audit trail and lets you reverse an activation.") }}
 
+<p class="text-body-sm font-body-sm text-on-surface-variant mb-lg"><a class="text-primary underline" href="/admin/profiles/rebuilds">Index rebuilds</a>: build and verify a registered profile into a new collection from the running deployment, and follow every step.</p>
+
 <section aria-labelledby="decisions-heading" class="glass-panel rounded-lg overflow-hidden flex flex-col">
   <h2 id="decisions-heading" class="sr-only">Recent activation decisions</h2>
   {% if not decisions %}

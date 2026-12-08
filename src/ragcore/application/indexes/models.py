@@ -8,7 +8,7 @@ import math
 import struct
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -112,6 +112,19 @@ class IndexLockTimeoutError(IndexBuildError):
     """Raised when a distributed alias lock cannot be acquired within the bound."""
 
 
+class IndexLeaseLostError(IndexBuildError):
+    """Raised when an operation no longer holds its alias lock lease.
+
+    Another process may already have reclaimed the alias (an expired lease is
+    turned into ``needs_repair`` and the lock re-granted), so writing on would
+    race it; the operation must stop and compensate its own work.
+    """
+
+
+class IndexTargetExistsError(IndexBuildError):
+    """The collection a fresh build must create already exists; never reuse it."""
+
+
 class IndexRepairError(IndexBuildError):
     """Raised when compensation could not fully restore a known-good state."""
 
@@ -161,6 +174,31 @@ class IndexBuildReport:
     validation: IndexValidationReport
     operation_id: UUID
     operation_status: IndexOperationStatus
+
+
+@dataclass(frozen=True, slots=True)
+class IndexOperationStep:
+    """One saga step as recorded in the operation log (details are redacted)."""
+
+    step: str
+    at: datetime
+    details: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class IndexOperationRecord:
+    """A read-only view of one locked alias operation, for operators."""
+
+    id: UUID
+    alias_name: str
+    operation: str
+    collection_name: str
+    status: IndexOperationStatus
+    previous_collection: str | None
+    steps: tuple[IndexOperationStep, ...]
+    started_at: datetime
+    finished_at: datetime | None
+    error_code: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,9 +267,7 @@ def wire_fingerprint_values(
     norm = math.sqrt(sum(value * value for value in values))
     if norm and abs(norm - 1.0) > 1e-5:
         values = tuple(value / norm for value in values)
-    normalized = tuple(
-        struct.unpack("<f", struct.pack("<f", value))[0] for value in values
-    )
+    normalized = tuple(struct.unpack("<f", struct.pack("<f", value))[0] for value in values)
     return fingerprint_values(
         point_id=point_id,
         dense_vector=normalized,
@@ -299,10 +335,14 @@ __all__ = [
     "IndexBuildError",
     "IndexBuildReport",
     "IndexBuildState",
+    "IndexLeaseLostError",
     "IndexLockTimeoutError",
+    "IndexOperationRecord",
     "IndexOperationStatus",
+    "IndexOperationStep",
     "IndexPointLike",
     "IndexRepairError",
+    "IndexTargetExistsError",
     "IndexValidationReport",
     "MalformedIndexPoint",
     "ReconciliationReport",

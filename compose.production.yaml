@@ -12,7 +12,7 @@
 # base compose.yaml also loads for local dev convenience), forcing
 # production mode itself, and resource limits. Healthchecks, non-root/
 # no-new-privileges, restart policies and the internal-only backend network
-# (only `app`/`mcp` are ever published) are already unconditional in
+# (only `app` is published, on loopback) are already unconditional in
 # compose.yaml; nothing here changes them.
 #
 # RAGCORE_ENV=production is set here explicitly (not left to .env) on
@@ -56,14 +56,25 @@ services:
   mcp:
     environment:
       RAGCORE_ENV: production
+      # Same single proxy as the app: the MCP ingress guard admits only this
+      # peer (plus loopback for the healthcheck), and only for TLS requests.
+      RAGCORE_TRUSTED_PROXY_IPS: "${RAGCORE_TRUSTED_PROXY_IPS:?set the dedicated proxy IP or CIDR}"
     env_file:
       - path: .env
         required: true
+    # No host port: bearer traffic must never reach a plain-HTTP LAN listener.
+    # The reverse proxy reaches MCP as ragcore-mcp:8090 on the proxy network.
+    ports: !reset []
     deploy:
       resources:
         limits:
           cpus: "1"
           memory: 1g
+    networks:
+      edge:
+      backend:
+      proxy:
+        aliases: [ragcore-mcp]
 
   postgres:
     deploy:

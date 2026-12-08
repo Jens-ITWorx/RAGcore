@@ -207,3 +207,51 @@ if (sourceKindSelect) {
   sourceKindSelect.addEventListener("change", applyKind);
   applyKind();
 }
+
+// Query Lab and Answers: a link to a collapsed section (stage map, citation
+// link, skip link) opens that section and moves focus to its summary or the
+// cited row, so following it by keyboard lands on visible content. Without
+// JS the link still scrolls.
+function openLabTarget(hash) {
+  let id = "";
+  try {
+    id = hash ? decodeURIComponent(hash.slice(1)) : "";
+  } catch (error) {
+    if (!(error instanceof URIError)) {
+      throw error;
+    }
+    return;
+  }
+  const target = id ? document.getElementById(id) : null;
+  if (!target) {
+    return;
+  }
+  const section = target.matches("details") ? target : target.closest("details");
+  if (section) {
+    section.open = true;
+  }
+  const focusable = target.matches("details") ? target.querySelector("summary") : target;
+  if (focusable) {
+    if (!focusable.matches("summary, a, button") && !focusable.hasAttribute("tabindex")) {
+      focusable.setAttribute("tabindex", "-1");
+    }
+    // After the browser's own fragment navigation, which resets focus.
+    setTimeout(() => focusable.focus({ preventScroll: true }), 0);
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest(
+    'a[href^="#lab-"], a[href^="#citation-"], a[href^="#answer-"]',
+  );
+  if (link) {
+    openLabTarget(link.getAttribute("href"));
+  }
+});
+function openLabTargetFromLocation() {
+  if (["#lab-", "#citation-", "#answer-"].some((prefix) => window.location.hash.startsWith(prefix))) {
+    openLabTarget(window.location.hash);
+  }
+}
+window.addEventListener("hashchange", openLabTargetFromLocation);
+openLabTargetFromLocation();

@@ -1,39 +1,36 @@
 # RAGCore
 
-**A self-hosted retrieval platform for applications that need trustworthy, authorized knowledge.**
+**Self-hosted document retrieval with scoped access and versioned citations.**
 
-RAGCore ingests documents, preserves their source versions, and returns search results, bounded context packs or cited answers. Applications use the REST API, typed SDKs or MCP adapter instead of managing vector databases directly. Retrieval remains useful when an optional generation provider is unavailable.
+RAGCore gives applications one API for ingesting documents, searching an
+authorized knowledge space, and getting bounded context or cited answers.
+Use the REST API, typed SDKs or read-only MCP service from your application.
 
-## How it works
+[Run locally](#run-locally) · [Integrate](#integrate) · [Deployment guide](docs/09_OPERATIONS/UNRAID_DEPLOYMENT.md)
 
-```mermaid
-flowchart LR
-  A[Upload / folder / Git source] --> B[Parse and version]
-  B --> C[PostgreSQL + immutable blobs]
-  C --> D[Derived Qdrant index]
-  D --> E[Authorized hybrid retrieval]
-  E --> F[Search / context / cited answers]
-  E --> G[Query Lab]
-```
+![RAGCore dashboard showing source-to-answer stages and demo knowledge spaces](docs/08_UI/screenshots/dashboard.png)
 
-## Capabilities
+_The dashboard follows document sources, ingestion, retrieval and cited answers.
+The screenshots use fictional workspace data and a synthetic retrieval trace._
 
-- Workspace, application, service-account, knowledge-space and grant management with audit events.
-- Persistent source registry, scheduled folder/Git synchronization, uploads and durable ingestion jobs.
-- Text/Markdown/code parsing and Docling support for born-digital PDF, DOCX, PPTX, XLSX and HTML.
-- Dense/sparse hybrid search with reciprocal rank fusion, explicit filters and provenance-rich citations.
-- Optional Ollama generation and streamed answers with claim/citation validation.
-- Browser control plane for sources, documents, jobs, access, profiles, Query Lab and system health.
-- Typed Python/TypeScript clients and a read-only MCP service using the same authorization boundary.
-- Backup/restore tools, Alembic migrations, observability and explicit embedding/index selection.
+## From documents to cited evidence
+
+1. **Register and ingest sources.** Use uploads, folders or Git. RAGCore records immutable document versions and processes them through durable ingestion jobs.
+2. **Control what applications can search.** Define knowledge spaces and scoped grants. Search only traverses the spaces the caller may use.
+3. **Retrieve with provenance.** Combine dense and sparse candidates using reciprocal rank fusion. Use result filters, bounded context packs and versioned citations.
+4. **Inspect or answer.** Follow the retrieval trace in Query Lab, or use optional generation to produce a cited answer. Search and context retrieval remain available when generation is unavailable.
+
+![RAGCore Query Lab showing an example query and its synthetic retrieval trace](docs/08_UI/screenshots/query-lab.png)
+
+_Query Lab shows scope and evidence alongside the query. Ranking signals describe result order._ [Screenshot provenance](docs/08_UI/screenshots/README.md)
 
 ## Run locally
 
 Python development requires **Python 3.13** and **uv**. Deployment requires Docker Compose and sufficient storage for PostgreSQL, Qdrant, immutable document blobs and parsing/model artifacts.
 
 ```bash
-git clone https://gitea.itworx.tech/Jens/RAGcore-Public.git
-cd RAGcore-Public
+git clone https://github.com/Jens-ITWorx/RAGcore.git
+cd RAGcore
 cp .env.example .env
 # Configure independent strong secrets, database credentials and provider settings.
 docker compose up --build
@@ -92,6 +89,6 @@ Integration tests require disposable PostgreSQL/Qdrant and model services; use t
 
 ## Source distribution and licensing
 
-This is the curated public source edition. Development continues in the private canonical repository; reviewed snapshots are published automatically after changes reach `main`, without private Git history, operational evidence, corpora or credentials.
+This is the curated public source edition. Reviewed snapshots are published from a dedicated publication branch without private Git history, operational evidence, corpora or credentials.
 
 The package declares **Proprietary** and no repository-wide distribution license has been selected. Public visibility does not grant reuse or redistribution rights. See [licensing status](docs/LICENSING.md); model, dataset and third-party terms must be reviewed separately.

@@ -114,9 +114,11 @@ def _trace(*, rerank_state: str = "skipped") -> QueryLabTrace:
             CitationTrace(
                 id=uuid4(),
                 document_id=DOCUMENT_ID,
+                document_version_id=uuid4(),
                 chunk_id=uuid4(),
                 excerpt_preview="restart the service after the breaker",
                 excerpt_truncated=False,
+                excerpt_sha256="0" * 64,
                 location={"section": "Failover", "line_start": 12, "line_end": 14},
                 source_uri=f"ragcore://source/{SOURCE_ID}",
                 document_title="Gateway runbook",

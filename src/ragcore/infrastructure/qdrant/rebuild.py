@@ -36,8 +36,14 @@ class QdrantRebuildStore:
         self._client = client
         self._adapter = adapter or QdrantIndexAdapter(client)
 
+    async def collection_exists(self, profile: CollectionProfile) -> bool:
+        return bool(await self._client.collection_exists(profile.collection_name))
+
     async def create_shadow(self, profile: CollectionProfile) -> None:
         await self._adapter.ensure_collection_storage(profile)
+
+    async def create_new_shadow(self, profile: CollectionProfile) -> None:
+        await self._adapter.create_new_collection_storage(profile)
 
     async def verify_existing_selection(self, profile: CollectionProfile) -> int:
         """Verify a selected collection's existence, shape, and every identity pin.

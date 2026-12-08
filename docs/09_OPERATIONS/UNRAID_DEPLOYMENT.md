@@ -23,6 +23,8 @@ Gebruik voor PostgreSQL/Qdrant **niet** `/mnt/pool/appdata/...`. Backupexports m
 - Configureer Nginx Proxy Manager naar `ragcore-app:8080` op dat netwerk.
 - Publiceer de app-hostpoort uitsluitend op `127.0.0.1`; stuur nooit bearer-tokens
   rechtstreeks over een LAN-HTTP-poort.
+- MCP heeft in productie geen hostpoort; Nginx Proxy Manager routeert `/mcp`
+  over TLS naar `ragcore-mcp:8090` (zie `MCP_INGRESS.md`).
 - Koppel Authentik/OIDC in productie.
 - Publiceer geen PostgreSQL/Qdrant/Ollamapoort.
 
@@ -100,6 +102,11 @@ blijven in beide gevallen ongemoeid tenzij `-v` wordt toegevoegd -- gebruik
 `-v` nooit in productie.
 
 ### Upgrade
+
+Voor productie-upgrades gebruik je de deploy kit (`scripts/release_bundle.py`
++ `scripts/unraid_release.sh`, beschreven in `RELEASE_DEPLOY.md` in deze map):
+verifieerbare installatie van één commit, backup, smoke-test en rollback.
+De stappen hieronder zijn de onderliggende handelingen.
 
 ```bash
 # 1. Backup vóór elke upgrade (zie runbooks/BACKUP.md)

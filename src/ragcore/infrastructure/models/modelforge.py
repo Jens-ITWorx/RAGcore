@@ -25,6 +25,7 @@ from ragcore.platform.telemetry import TelemetryMetrics
 from .ollama import EmbeddingProviderError, EmbeddingVector
 
 MAX_TOTAL_ITEMS: Final = 4_096
+MODELFORGE_EMBEDDING_V1_MAX_BATCH: Final = 8
 MAX_TOTAL_CHARACTERS: Final = 4_000_000
 MAX_TOTAL_SECONDS: Final = 300.0
 MAX_RESPONSE_BYTES: Final = 64 * 1024 * 1024
@@ -153,8 +154,10 @@ class ModelForgeEmbeddingAdapter:
         preparation_ms = 0.0
         gateway_round_trip_ms = 0.0
         response_validation_ms = 0.0
-        for offset in range(0, len(texts), self._profile.max_batch_size):
-            batch = tuple(texts[offset : offset + self._profile.max_batch_size])
+        # A stored profile may predate the gateway's versioned batch limit.
+        batch_size = min(self._profile.max_batch_size, MODELFORGE_EMBEDDING_V1_MAX_BATCH)
+        for offset in range(0, len(texts), batch_size):
+            batch = tuple(texts[offset : offset + batch_size])
             body, prepared, round_trip = await self._request_batch(
                 batch,
                 input_type="query" if query else "document",

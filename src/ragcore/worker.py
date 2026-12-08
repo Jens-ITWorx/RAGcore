@@ -8,11 +8,17 @@ import os
 import signal
 import socket
 from collections.abc import Mapping
+from typing import cast
 
 import httpx
 from qdrant_client import AsyncQdrantClient
 
 from ragcore.application.audit import AuditEventService
+from ragcore.application.indexes import DerivedIndexStore, IndexBuildService
+from ragcore.application.indexes.rebuild_job import (
+    INDEX_REBUILD_OPERATION,
+    IndexRebuildJobHandler,
+)
 from ragcore.application.jobs import JobHandler, JobService, run_worker_pool
 from ragcore.application.limits import ConcurrencyBudget
 from ragcore.application.models.bootstrap import (
@@ -24,14 +30,17 @@ from ragcore.application.models.registry import EmbeddingProfileRegistry
 from ragcore.application.models.selection import EmbeddingSelectionService
 from ragcore.application.sources.scheduler import SourceSyncScheduler
 from ragcore.config import Settings, get_settings
-from ragcore.domain.models import EmbeddingProvider
+from ragcore.domain.models import EmbeddingProfile, EmbeddingProvider
 from ragcore.infrastructure.blob import FilesystemBlobStorage
 from ragcore.infrastructure.database import create_database_engine, create_session_factory
 from ragcore.infrastructure.database.audit import SessionScopedAuditEventRepository
 from ragcore.infrastructure.database.content import PostgresDocumentRepository
+from ragcore.infrastructure.database.indexes import PostgresIndexOperationStore
 from ragcore.infrastructure.database.jobs import PostgresJobRepository
 from ragcore.infrastructure.database.profiles import PostgresEmbeddingSelectionStore
 from ragcore.infrastructure.database.sources import PostgresSourceRegistry
+from ragcore.infrastructure.indexes import ProductionAuthoritativeIndexSource
+from ragcore.infrastructure.indexes.collections import collection_profile_for
 from ragcore.infrastructure.ingestion import SourceSyncHandler, build_ingest_upload_handler
 from ragcore.infrastructure.models.embedding_factory import create_embedding_adapter_factory
 from ragcore.infrastructure.models.persistence import JsonEmbeddingProfileStore
@@ -41,6 +50,7 @@ from ragcore.infrastructure.models.selection_verifier import (
 )
 from ragcore.infrastructure.qdrant.rebuild import QdrantRebuildStore
 from ragcore.infrastructure.qdrant.selection_verifier import QdrantEmbeddingSelectionVerifier
+from ragcore.infrastructure.qdrant.smoke import QdrantGoldenSmoke
 from ragcore.platform.logging import configure_logging
 from ragcore.platform.telemetry import configure_telemetry
 
@@ -134,6 +144,20 @@ async def serve(handlers: Mapping[str, JobHandler] | None = None) -> None:
         else:
             logger.info("embedding_operator_initialization_required")
         document_repository = PostgresDocumentRepository(session_factory)
+        rebuild_http_client = embedding_client
+        rebuild_adapter_factory = selection_probe_factory
+
+        def rebuild_source(profile: EmbeddingProfile) -> ProductionAuthoritativeIndexSource:
+            # The candidate's own adapter (Ollama or ModelForge), under the
+            # same model-call budget as ingest.
+            return ProductionAuthoritativeIndexSource(
+                document_repository=document_repository,
+                embedding_profile=profile,
+                embedding_http_client=rebuild_http_client,
+                embedding_base_url=settings.ollama_url,
+                embedding_adapter=rebuild_adapter_factory(profile),
+            )
+
         handlers = {
             "ingest_upload": build_ingest_upload_handler(
                 settings=settings,
@@ -158,6 +182,19 @@ async def serve(handlers: Mapping[str, JobHandler] | None = None) -> None:
                 # operator ever intended it to read. Empty means no
                 # filesystem-backed source syncs at all.
                 allowed_roots=settings.source_roots,
+            ),
+            # Operator-started authoritative shadow rebuild: builds and
+            # verifies a new collection, never switches what search reads.
+            INDEX_REBUILD_OPERATION: IndexRebuildJobHandler(
+                profiles=embedding_profile_store,
+                selection=embedding_selection_service,
+                builder=IndexBuildService(
+                    cast(DerivedIndexStore, QdrantRebuildStore(qdrant_client)),
+                    PostgresIndexOperationStore(session_factory),
+                ),
+                source_for=rebuild_source,
+                smoke=QdrantGoldenSmoke(qdrant_client),
+                collection_for=collection_profile_for,
             ),
         }
     # Host and pid, not id(stop): the worker id is written into every lease

@@ -7,11 +7,15 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import RowMapping, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ragcore.application.indexes.models import IndexOperationStatus
+from ragcore.application.indexes.models import (
+    IndexOperationRecord,
+    IndexOperationStatus,
+    IndexOperationStep,
+)
 from ragcore.domain.audit import redact_details
 from ragcore.infrastructure.database.indexes.tables import index_build_operations as ops
 
@@ -141,6 +145,66 @@ class PostgresIndexOperationStore:
                 .values(steps=steps, updated_at=now)
             )
 
+    async def renew_lease(
+        self,
+        operation_id: UUID,
+        owner_token: str,
+        *,
+        now: datetime,
+        lease_duration: timedelta,
+    ) -> bool:
+        """Extend the lease only while this owner still holds the live lock.
+
+        An expired lease is not revived: once ``lease_until`` has passed, any
+        ``begin`` may already have reclaimed the alias, so the caller must stop.
+        """
+
+        if lease_duration <= timedelta(0):
+            raise ValueError("lease_duration must be positive")
+        async with self._session_factory() as session, session.begin():
+            result = await session.execute(
+                update(ops)
+                .where(
+                    ops.c.id == operation_id,
+                    ops.c.owner_token == owner_token,
+                    ops.c.status == IndexOperationStatus.IN_PROGRESS.value,
+                    ops.c.lease_until > now,
+                )
+                .values(lease_until=now + lease_duration, updated_at=now)
+                .returning(ops.c.id)
+            )
+            return result.scalar_one_or_none() is not None
+
+    async def list_recent(self, limit: int = 20) -> tuple[IndexOperationRecord, ...]:
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    select(ops).order_by(ops.c.started_at.desc(), ops.c.id.desc()).limit(limit)
+                )
+            ).mappings()
+            return tuple(_record(row) for row in rows)
+
+    async def in_progress(self, alias_name: str, *, now: datetime) -> IndexOperationRecord | None:
+        async with self._session_factory() as session:
+            row = (
+                (
+                    await session.execute(
+                        select(ops).where(
+                            ops.c.alias_name == alias_name,
+                            ops.c.status == IndexOperationStatus.IN_PROGRESS.value,
+                            # A crashed holder's row stays in_progress until the
+                            # next begin reclaims it; it holds nothing any more.
+                            ops.c.lease_until > now,
+                        )
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            return _record(row) if row is not None else None
+
     async def finish(
         self,
         operation_id: UUID,
@@ -171,6 +235,38 @@ class PostgresIndexOperationStore:
                 .returning(ops.c.id)
             )
             return result.scalar_one_or_none() is not None
+
+
+def _record(row: RowMapping) -> IndexOperationRecord:
+    steps = []
+    for raw in cast(list[Any], row["steps"] or []):
+        if not isinstance(raw, Mapping):
+            continue
+        details = raw.get("details")
+        try:
+            at = datetime.fromisoformat(str(raw.get("at")))
+        except ValueError:
+            # One unreadable log entry must not hide the whole operation.
+            continue
+        steps.append(
+            IndexOperationStep(
+                step=str(raw.get("step", "")),
+                at=at,
+                details=dict(details) if isinstance(details, Mapping) else {},
+            )
+        )
+    return IndexOperationRecord(
+        id=row["id"],
+        alias_name=row["alias_name"],
+        operation=row["operation"],
+        collection_name=row["collection_name"],
+        status=IndexOperationStatus(row["status"]),
+        previous_collection=row["previous_collection"],
+        steps=tuple(steps),
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+        error_code=row["error_code"],
+    )
 
 
 __all__ = ["PostgresIndexOperationStore"]

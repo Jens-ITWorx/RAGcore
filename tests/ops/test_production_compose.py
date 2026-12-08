@@ -60,12 +60,19 @@ def production_config() -> dict:
     return yaml.safe_load(result.stdout)
 
 
-def test_only_app_and_mcp_publish_a_port(production_config: dict) -> None:
-    # mcp is the other genuinely externally-reachable surface (read-only,
-    # its own bearer auth) -- postgres/qdrant must never be published.
+def test_only_app_publishes_a_port(production_config: dict) -> None:
+    # MCP carries bearer tokens and is reachable only through the TLS proxy
+    # network in production (M11-01); postgres/qdrant are never published.
     services = production_config["services"]
     published = {name for name, service in services.items() if "ports" in service}
-    assert published == {"app", "mcp"}
+    assert published == {"app"}
+
+
+def test_mcp_is_reachable_only_on_the_proxy_network(production_config: dict) -> None:
+    mcp = production_config["services"]["mcp"]
+    assert "ports" not in mcp
+    assert "ragcore-mcp" in mcp["networks"]["proxy"]["aliases"]
+    assert mcp["environment"]["RAGCORE_TRUSTED_PROXY_IPS"] == "172.30.50.2"
 
 
 def test_app_host_port_is_loopback_only(production_config: dict) -> None:
@@ -147,6 +154,8 @@ def test_postgres_and_qdrant_never_publish_a_port_in_the_base_topology() -> None
     services = yaml.safe_load(result.stdout)["services"]
     for name in ("postgres", "qdrant"):
         assert "ports" not in services[name]
+    # Development publishes MCP for local clients, but never beyond loopback.
+    assert [port["host_ip"] for port in services["mcp"]["ports"]] == ["127.0.0.1"]
 
 
 def test_production_config_fails_closed_without_a_real_env_file() -> None:

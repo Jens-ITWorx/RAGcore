@@ -35,7 +35,7 @@
 </div>
 {% endif %}
 
-<nav aria-label="Document sections" class="flex flex-wrap gap-xs mb-md border-b border-[#1E293B]">
+<nav aria-label="Document sections" class="detail-tabs flex flex-wrap gap-xs mb-md border-b border-[#1E293B]">
   {% for anchor, label in [("overview", "Overview"), ("chunks", "Chunks"), ("metadata", "Metadata"), ("versions", "Versions"), ("jobs", "Jobs")] %}
   <a href="#{{ anchor }}" class="px-md py-sm text-body-md font-headline-md text-on-surface-variant hover:text-primary border-b-2 border-transparent hover:border-primary">{{ label }}</a>
   {% endfor %}

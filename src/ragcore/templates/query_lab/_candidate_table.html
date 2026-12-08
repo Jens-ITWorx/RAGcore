@@ -1,56 +1,50 @@
-{#- candidate_list: tuple[CandidateTrace]; fused: bool when the stage is the fused ranking -#}
-<div class="overflow-x-auto">
-  <table class="w-full text-left border-collapse">
-    <caption class="sr-only">Candidates for this ranking stage</caption>
-    <thead class="bg-[#0F172A]">
-      <tr>
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">{{ "Final rank" if fused else "Rank" }}</th>
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Document</th>
-        {% if fused %}
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Dense</th>
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Sparse</th>
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">RRF score</th>
-        {% else %}
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Score</th>
-        {% endif %}
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Type · Trust · Lang</th>
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Preview</th>
-        <th scope="col" class="py-sm px-md text-label-caps font-label-caps text-on-surface-variant uppercase tracking-wider">Outcome</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y divide-[#1E293B] text-body-md font-body-md text-on-surface">
-      {% for candidate in candidate_list %}
-      <tr class="table-row-hover transition-colors align-top">
-        <th scope="row" class="py-sm px-md text-on-surface font-headline-md">{{ candidate.rank }}</th>
-        <td class="py-sm px-md">
-          <p>{{ candidate.document_title or ("Document " ~ (candidate.document_id | string)[:8] ~ "…") }}</p>
-          <p class="text-body-sm font-body-sm text-on-surface-variant">{% if candidate.source_name %}{{ candidate.source_name }} · {% endif %}<span class="text-code-sm font-code-sm" title="{{ candidate.document_id }}">{{ (candidate.document_id | string)[:8] }}…</span></p>
-        </td>
-        {% if fused %}
-        <td class="py-sm px-md text-code-sm font-code-sm">
-          {% if candidate.dense_rank %}#{{ candidate.dense_rank }} · {{ "%.3f" | format(candidate.dense_score) if candidate.dense_score is not none else "—" }}<br><span class="text-on-surface-variant">+{{ "%.4f" | format(candidate.rrf_dense) }}</span>{% else %}<span class="text-on-surface-variant">not in dense top-k</span>{% endif %}
-        </td>
-        <td class="py-sm px-md text-code-sm font-code-sm">
-          {% if candidate.sparse_rank %}#{{ candidate.sparse_rank }} · {{ "%.3f" | format(candidate.sparse_score) if candidate.sparse_score is not none else "—" }}<br><span class="text-on-surface-variant">+{{ "%.4f" | format(candidate.rrf_sparse) }}</span>{% else %}<span class="text-on-surface-variant">not in sparse top-k</span>{% endif %}
-        </td>
-        <td class="py-sm px-md"><span class="inline-block px-2 py-0.5 rounded-DEFAULT border border-tertiary-container/30 bg-tertiary-container/10 text-tertiary text-code-sm font-code-sm">{{ "%.4f" | format(candidate.score) }}</span><br><span class="text-body-sm font-body-sm text-on-surface-variant">({{ candidate.score_label }})</span></td>
-        {% else %}
-        <td class="py-sm px-md"><span class="inline-block px-2 py-0.5 rounded-DEFAULT border border-tertiary-container/30 bg-tertiary-container/10 text-tertiary text-code-sm font-code-sm">{{ "%.4f" | format(candidate.score) }}</span><br><span class="text-body-sm font-body-sm text-on-surface-variant">({{ candidate.score_label }})</span></td>
-        {% endif %}
-        <td class="py-sm px-md text-body-sm font-body-sm text-on-surface-variant">{{ candidate.content_type }}<br>{{ candidate.trust_level }} · {{ candidate.language }}</td>
-        <td class="py-sm px-md text-body-sm font-body-sm max-w-md">{{ candidate.text_preview }}{% if candidate.text_truncated %} &hellip; (truncated){% endif %}</td>
-        <td class="py-sm px-md">
-          {% if candidate.inclusion == "included" %}
-          <span class="inline-flex items-center gap-xs px-2 py-1 rounded-full bg-tertiary-container/10 border border-tertiary-container/20 text-tertiary text-label-caps font-label-caps uppercase">{{ candidate.inclusion }}</span>
-          {% else %}
-          <span class="inline-flex items-center gap-xs px-2 py-1 rounded-full bg-surface-variant border border-outline text-on-surface-variant text-label-caps font-label-caps uppercase">{{ candidate.inclusion }}</span>
-          {% endif %}
-          <p class="text-body-sm font-body-sm text-on-surface-variant mt-xs">{{ candidate.reason | replace("_", " ") }}</p>
-        </td>
-      </tr>
+{% from "_components.html" import badge %}
+{#- candidate_list: tuple[CandidateTrace]; fused: bool when the stage is the fused ranking.
+    Retrieved text always renders inside a marked, untrusted evidence block, never in a control. -#}
+<table class="lab-table" data-mobile-records="{{ 'ranking' if fused else 'candidates' }}">
+  <caption class="sr-only">{{ "Final fused ranking" if fused else "Candidates for this backend" }}</caption>
+  <thead>
+    <tr>
+      <th scope="col">{{ "Final rank" if fused else "Rank" }}</th>
+      <th scope="col">Result, provenance and retrieved text</th>
+      {% if fused %}
+      <th scope="col">Dense</th>
+      <th scope="col">Sparse</th>
+      <th scope="col">RRF score</th>
       {% else %}
-      <tr><td colspan="{{ 8 if fused else 6 }}" class="py-sm px-md text-on-surface-variant">No candidates at this stage.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
+      <th scope="col">Score</th>
+      <th scope="col">Outcome</th>
+      {% endif %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for candidate in candidate_list %}
+    <tr>
+      <th scope="row" data-label="{{ 'Final rank' if fused else 'Rank' }}">{{ candidate.rank }}</th>
+      <td data-label="Result" class="lab-result">
+        <p class="lab-strong">{{ candidate.document_title or ("Document " ~ (candidate.document_id | string)[:8] ~ "…") }}</p>
+        <p class="lab-muted">{% if candidate.source_name %}{{ candidate.source_name }} · {% endif %}{{ candidate.content_type }} · {{ candidate.trust_level }} · {{ candidate.language }}</p>
+        <p class="lab-muted"><code title="document {{ candidate.document_id }}">doc {{ (candidate.document_id | string)[:8] }}…</code>{% if candidate.document_version_id %} · <code title="document version {{ candidate.document_version_id }}">version {{ (candidate.document_version_id | string)[:8] }}…</code>{% endif %} · <code title="chunk {{ candidate.chunk_id }}">chunk {{ (candidate.chunk_id | string)[:8] }}…</code></p>
+        {% if fused %}
+        {% set citation_id = citation_for_chunk.get(candidate.chunk_id) %}
+        <p>{% if citation_id %}<a href="#citation-{{ citation_id }}" class="lab-citation-link">Citation in context <code>{{ (citation_id | string)[:8] }}…</code></a>{% else %}<span class="lab-muted">Not in final context</span>{% endif %}</p>
+        {% endif %}
+        <div class="retrieved-text">
+          <p class="retrieved-text__label"><span class="material-symbols-outlined" aria-hidden="true">format_quote</span>Retrieved text · untrusted evidence</p>
+          <blockquote class="retrieved-text__body" data-untrusted-content lang="{{ candidate.language }}">{{ candidate.text_preview }}{% if candidate.text_truncated %}<span class="retrieved-text__truncated"> … (truncated)</span>{% endif %}</blockquote>
+        </div>
+      </td>
+      {% if fused %}
+      <td data-label="Dense" class="lab-num">{% if candidate.dense_rank %}#{{ candidate.dense_rank }} · {{ "%.3f" | format(candidate.dense_score) if candidate.dense_score is not none else "—" }}<br><span class="lab-muted">+{{ "%.4f" | format(candidate.rrf_dense) }}</span>{% else %}<span class="lab-muted">not in dense top-k</span>{% endif %}</td>
+      <td data-label="Sparse" class="lab-num">{% if candidate.sparse_rank %}#{{ candidate.sparse_rank }} · {{ "%.3f" | format(candidate.sparse_score) if candidate.sparse_score is not none else "—" }}<br><span class="lab-muted">+{{ "%.4f" | format(candidate.rrf_sparse) }}</span>{% else %}<span class="lab-muted">not in sparse top-k</span>{% endif %}</td>
+      <td data-label="RRF score" class="lab-num"><span class="lab-score">{{ "%.4f" | format(candidate.score) }}</span><br><span class="lab-muted">({{ candidate.score_label }})</span></td>
+      {% else %}
+      <td data-label="Score" class="lab-num"><span class="lab-score">{{ "%.4f" | format(candidate.score) }}</span><br><span class="lab-muted">({{ candidate.score_label }})</span></td>
+      <td data-label="Outcome">{{ badge(candidate.inclusion, "ok" if candidate.inclusion == "included" else "neutral") }}<p class="lab-muted">{{ candidate.reason | replace("_", " ") }}</p></td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ 5 if fused else 4 }}" data-label="Candidates">No candidates at this stage.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>

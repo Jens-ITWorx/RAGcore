@@ -9,7 +9,7 @@ from ragcore.api.v1.search.service import AuthorizationInputs
 from ragcore.application.authorization import AuthorizationService
 from ragcore.application.retrieval.authorization import RetrievalAuthorizationService
 from ragcore.domain.authorization import Principal, PrincipalType
-from ragcore.domain.control import Role
+from ragcore.domain.control import KnowledgeSpace, Role
 from ragcore.main import create_app
 from ragcore.web.query_lab.dependencies import get_query_lab_service
 from ragcore.web.query_lab.models import (
@@ -42,6 +42,9 @@ class StubQueryLabService:
 
     def can_use(self, principal: Principal) -> bool:
         return True
+
+    async def searchable_spaces(self, principal: Principal) -> tuple[KnowledgeSpace, ...]:
+        return ()
 
     async def run(self, principal: Principal, query: QueryLabQuery) -> QueryLabTrace:
         self.calls.append(query)
@@ -117,9 +120,11 @@ def _trace(**overrides: object) -> QueryLabTrace:
             CitationTrace(
                 id=uuid4(),
                 document_id=DOCUMENT_ID,
+                document_version_id=uuid4(),
                 chunk_id=uuid4(),
                 excerpt_preview="the runbook says to restart the service",
                 excerpt_truncated=False,
+                excerpt_sha256="0" * 64,
                 location={"page": 1},
                 source_uri="ragcore://source/abc",
             ),

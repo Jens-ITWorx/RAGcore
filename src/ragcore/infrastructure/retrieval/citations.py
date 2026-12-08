@@ -3,17 +3,28 @@ source's name and kind, and the cited version's connector revision."""
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import math
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from ragcore.api.v1.search.presentation import CitationDetails, CitationDocumentDetail
+from ragcore.api.v1.search.presentation import (
+    CitationDetailLookup,
+    CitationDetails,
+    CitationDocumentDetail,
+)
 from ragcore.infrastructure.database.content.tables import (
     document_versions,
     documents,
     sources,
 )
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_CITATION_DETAIL_TIMEOUT_SECONDS = 2.0
 
 
 class PostgresCitationDetailLookup:
@@ -75,4 +86,45 @@ class PostgresCitationDetailLookup:
         return {document_id: detail.title for document_id, detail in details.documents.items()}
 
 
-__all__ = ["PostgresCitationDetailLookup"]
+class TimeBoundedCitationDetailLookup:
+    """Bound a citation detail lookup so presentation never blocks a response.
+
+    Details are enrichment on top of a complete, already authorized result; the
+    machine contract (citation id, version, excerpt, checksum, source URI) does
+    not depend on them. A lookup that does not answer within ``timeout_seconds``
+    -- typically an unreachable database waiting on its driver's connect
+    timeout -- is cancelled and yields no enrichment, never invented values.
+    """
+
+    def __init__(
+        self,
+        inner: CitationDetailLookup,
+        *,
+        timeout_seconds: float = DEFAULT_CITATION_DETAIL_TIMEOUT_SECONDS,
+    ) -> None:
+        if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("citation detail timeout must be a positive finite number")
+        self._inner = inner
+        self._timeout_seconds = timeout_seconds
+
+    async def lookup(self, document_ids: set[UUID], version_ids: set[UUID]) -> CitationDetails:
+        try:
+            return await asyncio.wait_for(
+                self._inner.lookup(document_ids, version_ids), timeout=self._timeout_seconds
+            )
+        except TimeoutError:
+            logger.warning(
+                "citation_detail_lookup_timeout",
+                extra={
+                    "event": "citation_detail_lookup_timeout",
+                    "timeout_ms": round(self._timeout_seconds * 1000),
+                },
+            )
+            return CitationDetails()
+
+
+__all__ = [
+    "DEFAULT_CITATION_DETAIL_TIMEOUT_SECONDS",
+    "PostgresCitationDetailLookup",
+    "TimeBoundedCitationDetailLookup",
+]
