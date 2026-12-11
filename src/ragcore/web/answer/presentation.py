@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from ragcore.application.answers import AnswerOutcomeState, AnswerWorkspaceOutcome
 from ragcore.application.authorization import AuthorizationService
 from ragcore.domain.authorization import Permission, Principal
 from ragcore.domain.control import Role
 from ragcore.retrieval.context import AnswerabilityStatus
+from ragcore.web.answer.workspace import AnswerOutcomeState, AnswerWorkspaceOutcome
 
 Tone = Literal["ok", "warn", "error", "info", "neutral"]
 

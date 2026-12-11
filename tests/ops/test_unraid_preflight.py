@@ -1,6 +1,6 @@
 """Unit tests for scripts/unraid_preflight.py's individual checks.
 
-The one hard blocking acceptance criterion from the M6-06 backlog task --
+The one hard blocking acceptance criterion from the M6-06 milestone --
 "Preflight blocks unsafe /mnt/user active state" -- is tested directly and
 exhaustively; the rest are tested for correct pass/fail/advisory shape.
 """

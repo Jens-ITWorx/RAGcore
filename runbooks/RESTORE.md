@@ -2,10 +2,9 @@
 
 Executable via `RestoreGateService`/`scripts/restore_test.py` as of M6-05
 (steps 1-8; step 9's scheduled trigger and step 10's operational traffic
-cutover remain manual/operational). See `artifacts/evidence/M6-05/` for a
-known, confirmed external blocker on this development host: Qdrant's own
-snapshot-recovery mechanism currently fails here for reasons unrelated to
-this code (root-caused in detail there) -- the code is complete and
+cutover remain manual/operational). On some development hosts Qdrant's own
+snapshot-recovery mechanism has been observed to fail for reasons unrelated to
+this code -- the code is complete and
 unit-tested, and expected to pass real-infra validation unchanged once
 that environment issue is resolved.
 

@@ -31,7 +31,7 @@ def response(ids: list[str]) -> dict[str, object]:
         "request_id": str(uuid4()),
         "execution": {
             "cold": False,
-            "node": "Tower",
+            "node": "gpu-node-1",
             "residency": "warm",
             "load_count": 1,
             "timings": {

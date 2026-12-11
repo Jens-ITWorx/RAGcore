@@ -35,7 +35,6 @@ from ragcore.api.v1.search import router as search_router
 from ragcore.api.v1.search.presentation import CitationPresenter
 from ragcore.api.v1.search.service import SearchService
 from ragcore.api.v1.uploads import router as uploads_router
-from ragcore.application.answers import AnswerWorkspaceService
 from ragcore.application.audit import AuditEventService
 from ragcore.application.auth import SessionService, SignedTokenCodec
 from ragcore.application.authorization import AuthorizationService
@@ -68,6 +67,7 @@ from ragcore.domain.models import EmbeddingProvider, GenerationProfile, Generati
 from ragcore.infrastructure.auth import AuthentikOidcProvider, OidcClientConfig
 from ragcore.infrastructure.database import create_database_engine, create_session_factory
 from ragcore.infrastructure.database.audit import SessionScopedAuditEventRepository
+from ragcore.infrastructure.database.content import PostgresDocumentRepository
 from ragcore.infrastructure.database.indexes import PostgresIndexOperationStore
 from ragcore.infrastructure.database.jobs import PostgresJobRepository
 from ragcore.infrastructure.database.models.generation.repository import (
@@ -102,6 +102,7 @@ from ragcore.platform.logging import RequestCorrelationMiddleware, configure_log
 from ragcore.platform.telemetry import configure_telemetry
 from ragcore.web import router as admin_router
 from ragcore.web.answer.dependencies import ControlPlaneAnswerDirectory
+from ragcore.web.answer.workspace import AnswerWorkspaceService
 from ragcore.web.auth import SessionAuthenticationMiddleware
 from ragcore.web.auth import router as auth_router
 from ragcore.web.auth.navigation import sign_in_redirect
@@ -385,12 +386,15 @@ def create_app(
             QdrantEmbeddingSelectionVerifier(application.state.qdrant_client),
         ),
     )
+    # PostgreSQL decides which document versions retrieval may cite (M11-07).
+    _searchable_versions = PostgresDocumentRepository(application.state.session_factory)
     application.state.query_lab_service = QueryLabService(
         authorization=AuthorizationService(),
         retrieval_authorization=RetrievalAuthorizationService(),
         inputs=ControlPlaneAuthorizationInputsProvider(application.state.session_factory),
         executor=PipelineQueryLabExecutor(
             qdrant_client=application.state.qdrant_client,
+            searchable_versions=_searchable_versions,
             embedding_profile_store=_embedding_profile_store,
             embedding_adapter_factory=_embedding_adapter_factory,
             embedding_selection_resolver=application.state.embedding_selection_service,
@@ -402,6 +406,7 @@ def create_app(
     )
     _retrieval_pipeline = RetrievalPipeline(
         qdrant_client=application.state.qdrant_client,
+        searchable_versions=_searchable_versions,
         embedding_profile_store=_embedding_profile_store,
         embedding_adapter_factory=_embedding_adapter_factory,
         embedding_selection_resolver=application.state.embedding_selection_service,

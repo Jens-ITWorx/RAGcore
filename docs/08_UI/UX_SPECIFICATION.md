@@ -62,8 +62,10 @@ is altijd het vaste `/login`, nooit een door de aanroeper opgegeven URL.
 
 De eerste inhoud na de page header is de echte keten
 `Sources → Ingest → Retrieve → Answer`. De kaart gebruikt alleen vaste,
-geïmplementeerde capabilitytekst en geautoriseerde runtimegegevens: jobstatus en
-het aantal zichtbare applications. Retrieval heet expliciet dense+sparse met
+geïmplementeerde capabilitytekst en geautoriseerde jobstatus. Het aantal
+zichtbare applications staat op de bijbehorende configuratiekaart. De stap
+Answer opent de vraagwerkruimte voor gebruikers met antwoordrechten. Op een
+telefoon staan de vier stappen als compacte rijen onder elkaar. Retrieval heet expliciet dense+sparse met
 deterministische RRF-fusion; reranking wordt nergens als actieve stap voorgesteld.
 Iedere stap linkt naar het bestaande beheerscherm dat de operator nodig heeft.
 

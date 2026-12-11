@@ -95,6 +95,9 @@ class ParentExpansionService:
                     record is not None
                     and record.chunk_id == parent_chunk_id
                     and record.space_id in scope.effective_space_ids
+                    and record.space_id == candidate.citation.space_id
+                    and record.document_id == candidate.citation.document_id
+                    and record.document_version_id == candidate.citation.document_version_id
                     and record.text != candidate.text
                 ):
                     tokens = self._token_counter.count(record.text)

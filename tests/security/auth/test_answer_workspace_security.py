@@ -19,7 +19,6 @@ from fastapi.testclient import TestClient
 from ragcore.api.v1.answers.service import AnswerService
 from ragcore.api.v1.context.service import ContextExecutionRequest, ContextExecutionResult
 from ragcore.api.v1.search.service import AuthorizationInputs
-from ragcore.application.answers import AnswerWorkspaceData, AnswerWorkspaceService
 from ragcore.application.auth import SignedTokenCodec, encode_session
 from ragcore.application.authorization import AuthorizationService
 from ragcore.application.retrieval.authorization import RetrievalAuthorizationService
@@ -29,6 +28,7 @@ from ragcore.domain.control import Role, Scope, Workspace
 from ragcore.main import create_app
 from ragcore.retrieval.context import ContextCandidate
 from ragcore.web.answer.dependencies import get_answer_workspace_service
+from ragcore.web.answer.workspace import AnswerWorkspaceData, AnswerWorkspaceService
 from ragcore.web.auth.dependencies import SESSION_COOKIE_NAME
 
 SECRET = b"1" * 32

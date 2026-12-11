@@ -65,6 +65,7 @@ from ragcore.api.v1.control.dependencies import get_principal
 from ragcore.application.audit import AuditEventService
 from ragcore.application.authorization import AuthorizationService
 from ragcore.application.documents import DocumentRepository
+from ragcore.application.indexes.rebuild_job import INDEX_REBUILD_OPERATION
 from ragcore.application.jobs.models import Job, JobAttempt, JobListFilter, JobStatus
 from ragcore.domain.audit import AuditEventType
 from ragcore.domain.authorization import Permission, Principal
@@ -81,6 +82,11 @@ _PRINCIPAL_DEPENDENCY = Depends(get_principal)
 
 _ALLOWED_ROLES = frozenset({Role.PLATFORM_ADMIN, Role.WORKSPACE_ADMIN, Role.AUDITOR})
 _RETRY_ROLES = frozenset({Role.PLATFORM_ADMIN, Role.WORKSPACE_ADMIN})
+# Jobs a platform administrator starts for the whole platform. The queue has
+# no global scope, so they are owned by that administrator's workspace; but
+# starting one again is the same platform-only decision as starting it, not
+# something that workspace's own admins may do.
+_PLATFORM_OPERATIONS = frozenset({INDEX_REBUILD_OPERATION})
 _PAGE_SIZE = 50
 
 
@@ -209,6 +215,12 @@ def _source_id(job: Job) -> UUID | None:
 def _failure_code(job: Job) -> str | None:
     code = job.last_error_details.get("failure_code") if job.last_error_details else None
     return str(code) if code else None
+
+
+def _may_retry(principal: Principal, job: Job) -> bool:
+    if not principal.roles.intersection(_RETRY_ROLES):
+        return False
+    return job.operation not in _PLATFORM_OPERATIONS or Role.PLATFORM_ADMIN in principal.roles
 
 
 def _retryable(job: Job) -> bool:
@@ -581,7 +593,7 @@ async def job_detail(
             row=row,
             attempts=attempts,
             safe_payload=safe_payload,
-            can_retry=bool(principal.roles.intersection(_RETRY_ROLES)) and row.retryable,
+            can_retry=_may_retry(principal, job) and row.retryable,
             notice={"retried": "Job requeued; the worker will pick it up shortly."}.get(
                 notice or ""
             ),
@@ -640,6 +652,9 @@ async def retry_job(
                 ),
                 status_code=404,
             )
+        if not _may_retry(principal, job):
+            await _record_denial(request, principal, job_id=job_id, action="job_retry")
+            return _forbidden(request, principal, title="Job")
         if not _retryable(job):
             return templates.TemplateResponse(
                 request=request,

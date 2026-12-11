@@ -530,3 +530,45 @@ def test_system_page_renders_runtime_facts() -> None:
     assert "System Health" in response.text
     assert "RAGCore version" in response.text
     assert "Ingestion queue" in response.text
+
+
+def _platform_rebuild_job(jobs: FakeJobRepository) -> UUID:
+    """An operator-started index rebuild that ran out of retryable attempts."""
+
+    job_id = uuid4()
+    jobs.jobs[job_id] = Job(
+        id=job_id,
+        workspace_id=WORKSPACE_ID,
+        job_key=f"index_rebuild:{uuid4()}:{uuid4()}",
+        operation="index_rebuild",
+        target_key="rag_dense_hybrid_v2",
+        profile_version="v2",
+        payload={"embedding_profile_id": str(uuid4()), "collection_name": "rag_dense_hybrid_v2"},
+        status=JobStatus.TERMINAL,
+        available_at=datetime.now(UTC) - timedelta(minutes=5),
+        attempt_count=3,
+        last_error_code="max_attempts_exceeded",
+    )
+    return job_id
+
+
+def test_workspace_admin_cannot_requeue_a_platform_wide_index_rebuild() -> None:
+    # The rebuild job is owned by the requesting platform admin's workspace,
+    # but starting it again is a platform-admin decision (M11-02).
+    client, jobs, _ = _client(_principal(Role.WORKSPACE_ADMIN))
+    job_id = _platform_rebuild_job(jobs)
+
+    detail = client.get(f"/admin/jobs/{job_id}")
+    assert detail.status_code == 200
+    assert f'action="/admin/jobs/{job_id}/retry"' not in detail.text
+    assert client.post(f"/admin/jobs/{job_id}/retry").status_code == 403
+    assert jobs.requeued == []
+
+
+def test_platform_admin_can_requeue_an_exhausted_index_rebuild() -> None:
+    client, jobs, _ = _client(_principal(Role.PLATFORM_ADMIN))
+    job_id = _platform_rebuild_job(jobs)
+
+    retried = client.post(f"/admin/jobs/{job_id}/retry", follow_redirects=False)
+    assert retried.status_code == 303
+    assert jobs.requeued == [job_id]

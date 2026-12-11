@@ -459,6 +459,47 @@ async def test_http_upload_to_worker_to_index_to_http_search(
             assert foreign.status_code == 200
             assert foreign.json()["results"] == []
 
+            # Replace a searchable revision while its old points still exist.
+            gateway = next(doc for doc in owned if doc.external_id == "runbooks/gateway")
+            certificate = next(doc for doc in owned if doc.external_id == "procedures/certificates")
+            [old] = await documents.list_searchable_versions(gateway.id)
+            [control] = await documents.list_searchable_versions(certificate.id)
+            replacement = await _upload(
+                http,
+                token=token,
+                space_id=space_id,
+                source_id=source_a,
+                external_id=gateway.external_id,
+                filename="gateway.txt",
+                content=DOCUMENT_ONE.replace("BRK-4417", "BRK-5590").encode(),
+            )
+            assert await worker.run_once()
+            replaced_job = await jobs.get(replacement)
+            assert replaced_job is not None and replaced_job.status is JobStatus.SUCCEEDED
+            [current] = await documents.list_searchable_versions(gateway.id)
+            assert current.id != old.id
+
+            async def visible_versions() -> set[str]:
+                response = await http.post(
+                    "/v1/search",
+                    json={
+                        "query": "BRK-4417 BRK-5590 CERT-8820",
+                        "requested_space_ids": [str(space_id)],
+                        "max_results": 20,
+                    },
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                assert response.status_code == 200, response.text
+                payload = response.json()
+                assert payload["degraded"] is False, payload["degradation_codes"]
+                return {hit["citation"]["document_version_id"] for hit in payload["results"]}
+
+            assert await visible_versions() == {str(current.id), str(control.id)}
+            await documents.mark_source_deleted(gateway.id)
+            retired = await documents.get_version(current.id)
+            assert retired is not None and retired.state is DocumentVersionState.RETIRED
+            assert await visible_versions() == {str(control.id)}
+
             # --- 7. failure path: terminal job <-> FAILED document ------------
             poisoned = await _upload(
                 http,

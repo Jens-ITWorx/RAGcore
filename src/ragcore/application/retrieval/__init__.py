@@ -5,7 +5,11 @@ from .authorization import (
     RetrievalAuthorizationError,
     RetrievalAuthorizationService,
 )
-from .candidates import CandidateSearchRequest, CandidateSearchService
+from .candidates import (
+    CandidateSearchRequest,
+    CandidateSearchService,
+    SearchableVersionLookup,
+)
 
 __all__ = [
     "AuthorizedRetrievalScope",
@@ -13,4 +17,5 @@ __all__ = [
     "CandidateSearchService",
     "RetrievalAuthorizationError",
     "RetrievalAuthorizationService",
+    "SearchableVersionLookup",
 ]

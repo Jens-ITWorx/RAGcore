@@ -51,6 +51,6 @@ Listing points during reconciliation never aborts on a single corrupt or legacy 
 
 ## Evidence and operational checks
 
-Record the profile, source snapshot/version, counts, full and sample digests, smoke result, alias transition, rollback/reconciliation result, command exit codes and remaining limitations under `artifacts/evidence/<task-id>/`. Redact credentials, tokens and document content that is not needed to prove the acceptance criteria.
+Record the profile, source snapshot/version, counts, full and sample digests, smoke result, alias transition, rollback/reconciliation result, command exit codes and remaining limitations in your change record. Redact credentials, tokens and document content that is not needed to prove the acceptance criteria.
 
 For a milestone gate, run the canonical commands from `docs/10_TESTING/ACCEPTANCE_GATES.md` and confirm repository hygiene, dependency readiness and reproducibility from a clean checkout.

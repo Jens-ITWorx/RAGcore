@@ -24,16 +24,9 @@
 *.db     binary
 *.sqlite binary
 
-# Keep source distributions focused on the product boundary. The canonical
-# private repository may retain reviewed agent definitions and engineering
-# state, but they are not part of a public/product source archive.
+# Local development-agent context is never part of a source archive.
 /.agents export-ignore
 /.codex export-ignore
-/CODEX_START_HERE.md export-ignore
-/CODEX_START_PROMPT.md export-ignore
-/CURRENT_STATE.md export-ignore
-/IMPLEMENT.md export-ignore
-/PLANS.md export-ignore
-/plans export-ignore
-/artifacts export-ignore
-/VALIDATION_REPORT.md export-ignore
+/.claude export-ignore
+/AGENTS.md export-ignore
+/CLAUDE.md export-ignore

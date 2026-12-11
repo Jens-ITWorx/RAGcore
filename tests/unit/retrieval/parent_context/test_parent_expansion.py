@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -106,6 +107,27 @@ async def test_authorized_parent_is_attached_and_improves_context() -> None:
     assert result.parent_citation is not None
     assert result.parent_citation.chunk_id == parent_id
     assert result.parent_citation.excerpt == "parent text"
+
+
+@pytest.mark.parametrize("field", ["document_id", "document_version_id", "space_id"])
+async def test_parent_must_match_the_searchable_child_identity(field: str) -> None:
+    workspace, space, other_space, run_id = uuid4(), uuid4(), uuid4(), uuid4()
+    document, version, parent = uuid4(), uuid4(), uuid4()
+    citation = make_citation(
+        workspace, space, document, version, uuid4(), run_id, "child", parent_chunk_id=parent
+    )
+    record = make_record(document, version, space, parent, "parent")
+    record = replace(record, **{field: other_space if field == "space_id" else uuid4()})
+    service = ParentExpansionService(FakeLookup({parent: record}))
+    (result,) = await service.expand(
+        (ContextCandidate(citation, "child", 1, 1.0),),
+        scope=AuthorizedRetrievalScope(workspace, frozenset({space, other_space})),
+        retrieval_run_id=run_id,
+        index_alias="rag_dense_hybrid_active",
+        profile_version="hybrid-v1",
+    )
+    assert result.parent_text is None
+    assert result.parent_citation is None
 
 
 async def test_missing_or_forbidden_parent_is_never_included() -> None:

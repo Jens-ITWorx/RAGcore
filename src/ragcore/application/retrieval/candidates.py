@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import time
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
+from typing import Protocol
+from uuid import UUID
 
 from ragcore.retrieval.search.models import (
     MAX_CANDIDATES,
@@ -23,6 +27,26 @@ from ragcore.retrieval.search.models import (
 )
 from ragcore.retrieval.search.ports import CandidateBackend, Clock
 from ragcore.retrieval.sparse import SparseVector
+
+logger = logging.getLogger(__name__)
+
+# One indexed lookup of at most 2 x MAX_CANDIDATES ids; generous for a
+# healthy database, short enough that an unreachable one cannot hold a
+# search for the driver's connect timeout.
+SEARCHABLE_VERSIONS_TIMEOUT_SECONDS = 2.0
+SEARCHABLE_VERSIONS_UNAVAILABLE = "searchable_versions_unavailable"
+
+
+class SearchableVersionLookup(Protocol):
+    """The authority on which document versions may be cited right now.
+
+    PostgreSQL decides: a version is searchable while it is ``published``
+    and its document is not source-deleted. Qdrant payloads are derived and
+    keep saying ``published`` for superseded and retired versions until the
+    index is pruned, so they cannot answer this.
+    """
+
+    async def searchable_version_ids(self, version_ids: Collection[UUID]) -> frozenset[UUID]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,10 +79,16 @@ class CandidateSearchService:
         sparse_backend: CandidateBackend,
         *,
         clock: Clock = time.monotonic,
+        searchable_versions: SearchableVersionLookup | None = None,
+        searchable_versions_timeout: float = SEARCHABLE_VERSIONS_TIMEOUT_SECONDS,
     ) -> None:
         self._dense_backend = dense_backend
         self._sparse_backend = sparse_backend
         self._clock = clock
+        # Serving paths always pass one (M11-07); evaluation tooling that
+        # scores a fixed collection snapshot may run without.
+        self._searchable_versions = searchable_versions
+        self._searchable_versions_timeout = searchable_versions_timeout
 
     async def search(self, request: CandidateSearchRequest) -> CandidateSearchResult:
         dense_task = asyncio.create_task(
@@ -102,7 +132,78 @@ class CandidateSearchService:
                     task.cancel()
             await asyncio.gather(dense_task, sparse_task, return_exceptions=True)
             raise
+        if self._searchable_versions is not None:
+            dense, sparse = await self._admit_searchable(dense, sparse)
         return CandidateSearchResult(dense=dense, sparse=sparse)
+
+    async def _admit_searchable(
+        self, dense: BackendResult, sparse: BackendResult
+    ) -> tuple[BackendResult, BackendResult]:
+        """Keep only candidates whose document version PostgreSQL says is
+        searchable now; fail closed when it cannot say."""
+
+        asked = frozenset(
+            candidate.provenance.document_version_id
+            for result in (dense, sparse)
+            for candidate in result.candidates
+        )
+        if not asked:
+            return dense, sparse
+        assert self._searchable_versions is not None
+        try:
+            answered = await asyncio.wait_for(
+                self._searchable_versions.searchable_version_ids(asked),
+                timeout=self._searchable_versions_timeout,
+            )
+        except Exception:
+            # Without the authority every candidate might be stale; citing
+            # retired content is worse than answering nothing.
+            logger.warning("searchable_versions_unavailable", exc_info=True)
+            return self._unverified(dense), self._unverified(sparse)
+        searchable = asked & frozenset(answered)
+        stale = len(asked - searchable)
+        if stale:
+            logger.info("stale_versions_filtered", extra={"stale_versions": stale})
+        return self._keep(dense, searchable), self._keep(sparse, searchable)
+
+    @staticmethod
+    def _unverified(result: BackendResult) -> BackendResult:
+        """Withhold a backend's candidates; keep its own failure and timing.
+
+        A backend that already failed (e.g. a Qdrant timeout) keeps reporting
+        its own cause -- the operator needs that, not only the lookup's.
+        """
+
+        if result.timing.error_code is not None:
+            return result
+        return BackendResult(
+            candidates=(),
+            timing=replace(
+                result.timing,
+                state=CandidateBackendState.DEGRADED,
+                candidate_count=0,
+                error_code=SEARCHABLE_VERSIONS_UNAVAILABLE,
+            ),
+        )
+
+    @staticmethod
+    def _keep(result: BackendResult, searchable: frozenset[UUID]) -> BackendResult:
+        kept = tuple(
+            replace(candidate, rank=rank)
+            for rank, candidate in enumerate(
+                (
+                    candidate
+                    for candidate in result.candidates
+                    if candidate.provenance.document_version_id in searchable
+                ),
+                start=1,
+            )
+        )
+        if len(kept) == len(result.candidates):
+            return result
+        return BackendResult(
+            candidates=kept, timing=replace(result.timing, candidate_count=len(kept))
+        )
 
     async def _run_backend(
         self,
@@ -179,4 +280,9 @@ class CandidateSearchService:
         return max(0.0, (self._clock() - started) * 1000)
 
 
-__all__ = ["CandidateSearchRequest", "CandidateSearchService"]
+__all__ = [
+    "SEARCHABLE_VERSIONS_UNAVAILABLE",
+    "CandidateSearchRequest",
+    "CandidateSearchService",
+    "SearchableVersionLookup",
+]

@@ -21,7 +21,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from ragcore.api.v1.control.dependencies import get_principal
 from ragcore.api.v1.search.presentation import CitationPresenter
 from ragcore.api.v1.search.schemas import CitationResponse
-from ragcore.application.answers import (
+from ragcore.application.authorization import AuthorizationService
+from ragcore.application.retrieval.authorization import RetrievalAuthorizationError
+from ragcore.domain.authorization import AuthorizationError, Principal
+from ragcore.web.answer.workspace import (
     MAX_QUESTION_CHARS,
     AnswerOutcomeState,
     AnswerWorkspaceForbidden,
@@ -30,9 +33,6 @@ from ragcore.application.answers import (
     AnswerWorkspaceRequest,
     AnswerWorkspaceService,
 )
-from ragcore.application.authorization import AuthorizationService
-from ragcore.application.retrieval.authorization import RetrievalAuthorizationError
-from ragcore.domain.authorization import AuthorizationError, Principal
 from ragcore.web.shell import shell_context
 
 from .dependencies import get_answer_workspace_service, require_answer_csrf

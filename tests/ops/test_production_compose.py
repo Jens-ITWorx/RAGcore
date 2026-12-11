@@ -1,5 +1,5 @@
 """Validate compose.production.yaml renders correctly against real Docker
-Compose -- the exact command the M6-06 backlog task specifies as this
+Compose -- the exact command the M6-06 milestone specifies as this
 task's own validation."""
 
 from __future__ import annotations

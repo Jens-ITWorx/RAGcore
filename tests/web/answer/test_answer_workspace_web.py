@@ -11,19 +11,19 @@ from sqlalchemy.exc import OperationalError
 
 from ragcore.api.v1.answers.service import AnswerClaimData
 from ragcore.api.v1.control.dependencies import get_principal
-from ragcore.application.answers import (
-    AnswerOutcomeState,
-    AnswerWorkspaceForbidden,
-    AnswerWorkspaceOptions,
-    AnswerWorkspaceOutcome,
-    AnswerWorkspaceRequest,
-)
 from ragcore.domain.authorization import Principal, PrincipalType
 from ragcore.domain.citations import Citation
 from ragcore.domain.control import Role
 from ragcore.main import create_app
 from ragcore.retrieval.context import AnswerabilityStatus
 from ragcore.web.answer.dependencies import get_answer_workspace_service, require_answer_csrf
+from ragcore.web.answer.workspace import (
+    AnswerOutcomeState,
+    AnswerWorkspaceForbidden,
+    AnswerWorkspaceOptions,
+    AnswerWorkspaceOutcome,
+    AnswerWorkspaceRequest,
+)
 
 WORKSPACE_ID = uuid4()
 APP_ID = uuid4()

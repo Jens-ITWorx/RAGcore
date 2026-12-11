@@ -1,7 +1,7 @@
 """M10-05: interactive targets meet WCAG 2.2 2.5.8 (24 px) everywhere and the
 documented 44 px control height on compact viewports.
 
-The browser audit in artifacts/evidence/M10-05 measures the rendered sizes;
+The browser audit (docs/10_TESTING/UI_BROWSER_AUDIT.md) measures the rendered sizes;
 these tests pin the stylesheet contract and the semantic hooks it relies on so
 a later edit cannot silently drop them.
 """

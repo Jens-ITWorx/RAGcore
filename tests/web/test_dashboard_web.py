@@ -83,6 +83,8 @@ def test_dashboard_presents_truthful_source_to_answer_lifecycle() -> None:
     assert response.status_code == 200
     assert 'data-shell-title="Dashboard"' in response.text
     assert 'data-rag-lifecycle="source-to-answer"' in response.text
+    assert 'href="/admin/answers" class="lifecycle-step"' in response.text
+    assert "Ask a question" in response.text
     assert 'href="/admin/sources"' in response.text
     assert 'href="/admin/jobs"' in response.text
     assert 'href="/admin/query-lab"' in response.text
@@ -124,6 +126,9 @@ def test_dashboard_marks_sections_restricted_for_an_unprivileged_principal() -> 
     assert "You are not authorized to view knowledge spaces." in response.text
     assert "You are not authorized to view policies." in response.text
     assert "Restricted to platform administrators." in response.text
+    assert "View applications <" not in response.text
+    assert "View spaces <" not in response.text
+    assert "View policies <" not in response.text
 
 
 class _StubProfileActivationService:

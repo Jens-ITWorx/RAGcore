@@ -183,10 +183,24 @@ def _request(query: str = "how do I restart the payment service") -> QueryLabExe
     )
 
 
+class SearchableVersions:
+    """PostgreSQL stand-in for M11-07's authoritative version gate."""
+
+    def __init__(self, *, searchable: bool = True, error: Exception | None = None) -> None:
+        self.searchable = searchable
+        self.error = error
+
+    async def searchable_version_ids(self, version_ids) -> frozenset:  # type: ignore[no-untyped-def]
+        if self.error is not None:
+            raise self.error
+        return frozenset(version_ids) if self.searchable else frozenset()
+
+
 @pytest.mark.asyncio
 async def test_degrades_when_no_active_embedding_profile() -> None:
     executor = PipelineQueryLabExecutor(
         qdrant_client=FakeQdrantClient(),
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=_empty_store(),
         embedding_adapter_factory=_embedding_adapter_factory(_embed_transport()),
     )
@@ -201,6 +215,7 @@ async def test_degrades_when_no_active_embedding_profile() -> None:
 async def test_degrades_when_embedding_provider_unavailable() -> None:
     executor = PipelineQueryLabExecutor(
         qdrant_client=FakeQdrantClient(),
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store(),
         embedding_adapter_factory=_embedding_adapter_factory(_failing_transport()),
     )
@@ -217,6 +232,7 @@ async def test_full_pipeline_happy_path_produces_a_bounded_trace() -> None:
 
     executor = PipelineQueryLabExecutor(
         qdrant_client=FakeQdrantClient(),
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store(),
         embedding_adapter_factory=_embedding_adapter_factory(_embed_transport()),
     )
@@ -277,6 +293,7 @@ async def test_query_lab_uses_durable_route_and_collection_selection(
     qdrant = FakeQdrantClient(alias_target="rag_dense_hybrid_old", payload=payload)
     executor = PipelineQueryLabExecutor(
         qdrant_client=qdrant,
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store_for(profile),
         embedding_adapter_factory=_embedding_adapter_factory(
             httpx.MockTransport(respond), settings=settings
@@ -339,6 +356,7 @@ async def test_query_lab_uses_selected_collection_after_alias_changes(
     qdrant = FakeQdrantClient(alias_target="rag_dense_hybrid_v1", payload=payload)
     executor = PipelineQueryLabExecutor(
         qdrant_client=qdrant,
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store_for(profile),
         embedding_adapter_factory=_embedding_adapter_factory(
             httpx.MockTransport(respond), settings=settings
@@ -351,3 +369,31 @@ async def test_query_lab_uses_selected_collection_after_alias_changes(
     assert trace.degraded is False
     assert qdrant.query_collections == ["rag_dense_hybrid_v2", "rag_dense_hybrid_v2"]
     assert len(seen) == 1
+
+
+async def test_query_lab_never_shows_a_version_that_is_no_longer_searchable() -> None:
+    # M11-07: not in the backend traces, not in fusion, not as a citation.
+    executor = PipelineQueryLabExecutor(
+        qdrant_client=FakeQdrantClient(),
+        searchable_versions=SearchableVersions(searchable=False),
+        embedding_profile_store=await _activated_store(),
+        embedding_adapter_factory=_embedding_adapter_factory(_embed_transport()),
+    )
+    trace = await executor.execute(_request())
+    assert trace.dense_candidates == ()
+    assert trace.sparse_candidates == ()
+    assert trace.fusion.candidates == ()
+    assert trace.citations == ()
+
+
+async def test_query_lab_fails_closed_when_the_version_authority_is_unavailable() -> None:
+    executor = PipelineQueryLabExecutor(
+        qdrant_client=FakeQdrantClient(),
+        searchable_versions=SearchableVersions(error=RuntimeError("postgres unavailable")),
+        embedding_profile_store=await _activated_store(),
+        embedding_adapter_factory=_embedding_adapter_factory(_embed_transport()),
+    )
+    trace = await executor.execute(_request())
+    assert trace.citations == ()
+    assert trace.degraded is True
+    assert "searchable_versions_unavailable" in trace.degradation_codes

@@ -1,8 +1,7 @@
 """Release artifacts must not masquerade as something they are not.
 
-* No ``SHA256SUMS`` at the repository root: the only checksum manifest ever
-  kept there described the 2026-08-01 blueprint package, not the working
-  tree, and now lives under ``docs/archive/blueprint-package/``.
+* No ``SHA256SUMS`` at the repository root: a checksum manifest there would
+  look like it validates the working tree instead of a specific release.
 * Any ``dist/ragcore-v<version>.zip`` directly under ``dist/`` must carry the
   current release version; stale local zips belong in ``dist/archive/``.
 """
@@ -23,12 +22,9 @@ def _current_version() -> str:
 
 def test_no_stale_checksum_manifest_at_the_repository_root() -> None:
     assert not (REPO_ROOT / "SHA256SUMS").exists(), (
-        "a root SHA256SUMS looks like it validates the working tree; archive it under "
-        "docs/archive/ or regenerate it as part of a real release"
+        "a root SHA256SUMS looks like it validates the working tree; publish "
+        "checksums with the release artifacts instead"
     )
-    archived = REPO_ROOT / "docs" / "archive" / "blueprint-package" / "SHA256SUMS"
-    assert archived.is_file()
-    assert (archived.parent / "README.md").is_file(), "the archived manifest must be explained"
 
 
 def test_top_level_dist_archives_match_the_current_version() -> None:

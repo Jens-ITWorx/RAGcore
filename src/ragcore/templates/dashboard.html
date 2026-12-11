@@ -4,32 +4,28 @@
 {% block content %}
 {% call page_header(
   "Knowledge operations",
-  "See how governed content moves from a source to retrievable evidence and a cited answer. Every number below comes from your current authorized scope.",
+  "Follow your sources through ingestion and retrieval, or ask a question using the evidence available to you.",
   "Dashboard"
 ) %}
   <a href="/admin/sources" class="btn-ghost page-action"><span class="material-symbols-outlined" aria-hidden="true">add_circle</span>Manage sources</a>
-  <a href="/admin/query-lab" class="btn-primary page-action"><span class="material-symbols-outlined" aria-hidden="true">science</span>Open Query Lab</a>
+  {% if can_answer %}<a href="/admin/answers" class="btn-primary page-action"><span class="material-symbols-outlined" aria-hidden="true">forum</span>Ask a question</a>{% endif %}
 {% endcall %}
 
 <section class="lifecycle-panel" data-rag-lifecycle="source-to-answer" aria-labelledby="lifecycle-heading">
   <div class="section-heading">
     <div>
-      <p class="eyebrow">Live capability map</p>
       <h2 id="lifecycle-heading">Source to grounded answer</h2>
     </div>
-    <p>PostgreSQL remains authoritative; the retrieval index can be rebuilt.</p>
   </div>
 
   <div class="lifecycle-grid">
     <a href="/admin/sources" class="lifecycle-step">
-      <span class="lifecycle-step__index">01</span>
       <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">hub</span>
       <span class="lifecycle-step__copy"><strong>Sources</strong><span>Register governed content and preserve its revision.</span></span>
       <span class="lifecycle-step__action">Manage <span aria-hidden="true">↗</span></span>
     </a>
 
     <a href="/admin/jobs" class="lifecycle-step">
-      <span class="lifecycle-step__index">02</span>
       <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">account_tree</span>
       <span class="lifecycle-step__copy"><strong>Ingest</strong><span>Parse, secure, chunk and index through durable jobs.</span></span>
       {% if job_summary %}
@@ -43,22 +39,20 @@
     </a>
 
     <a href="/admin/query-lab" class="lifecycle-step">
-      <span class="lifecycle-step__index">03</span>
       <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">manage_search</span>
       <span class="lifecycle-step__copy"><strong>Retrieve</strong><span>Dense + sparse candidates with deterministic RRF fusion.</span></span>
       <span class="lifecycle-step__action">Inspect <span aria-hidden="true">↗</span></span>
     </a>
 
-    <a href="/admin/control/applications" class="lifecycle-step">
-      <span class="lifecycle-step__index">04</span>
+    {% if can_answer %}<a href="/admin/answers" class="lifecycle-step">{% else %}<div class="lifecycle-step">{% endif %}
       <span class="lifecycle-step__icon material-symbols-outlined" aria-hidden="true">format_quote</span>
       <span class="lifecycle-step__copy"><strong>Answer</strong><span>Grounded claims with versioned citations and explicit abstention.</span></span>
-      {% if applications.state in ["ok", "empty"] %}
-      <span class="lifecycle-step__signal">{{ applications.count }} {{ "application" if applications.count == 1 else "applications" }}</span>
+      {% if can_answer %}
+      <span class="lifecycle-step__action">Ask a question <span aria-hidden="true">↗</span></span>
       {% else %}
-      <span class="lifecycle-step__signal is-muted">{{ "Restricted" if applications.state == "restricted" else "Unavailable" }}</span>
+      <span class="lifecycle-step__signal is-muted">Restricted</span>
       {% endif %}
-    </a>
+    {% if can_answer %}</a>{% else %}</div>{% endif %}
   </div>
 </section>
 
@@ -84,8 +78,8 @@
         {% else %}
         <div class="metric-card__value"><strong>{{ applications.count }}</strong><p>{{ "registered application" if applications.count == 1 else "registered applications" }}</p></div>
         {% if applications.preview %}<ul class="metric-card__preview">{% for name in applications.preview %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}
-        {% endif %}
         <a href="/admin/control/applications" class="metric-card__link">View applications <span aria-hidden="true">→</span></a>
+        {% endif %}
       </article>
 
       <article class="metric-card" aria-labelledby="spaces-card-heading">
@@ -100,8 +94,8 @@
         {% else %}
         <div class="metric-card__value"><strong>{{ spaces.count }}</strong><p>{{ "knowledge space" if spaces.count == 1 else "knowledge spaces" }}</p></div>
         {% if spaces.preview %}<ul class="metric-card__preview">{% for name in spaces.preview %}<li>{{ name }}</li>{% endfor %}</ul>{% endif %}
-        {% endif %}
         <a href="/admin/control/spaces" class="metric-card__link">View spaces <span aria-hidden="true">→</span></a>
+        {% endif %}
       </article>
 
       <article class="metric-card" aria-labelledby="policies-card-heading">
@@ -116,8 +110,8 @@
         {% else %}
         <div class="metric-card__value"><strong>{{ policies.count }}</strong><p>{{ "policy" if policies.count == 1 else "policies" }}</p></div>
         {% if policies.preview %}<ul class="metric-card__preview">{% for op in policies.preview %}<li>{{ op }}</li>{% endfor %}</ul>{% endif %}
-        {% endif %}
         <a href="/admin/control/policies" class="metric-card__link">View policies <span aria-hidden="true">→</span></a>
+        {% endif %}
       </article>
     </div>
 

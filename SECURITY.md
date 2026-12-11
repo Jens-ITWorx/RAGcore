@@ -18,6 +18,4 @@ Include the affected commit/component, a synthetic minimal reproduction, expecte
 - destructive administrative operations require explicit authorization, idempotency controls and audit evidence;
 - tests use synthetic fixtures and do not depend on hidden network calls or production data.
 
-Agent definitions and engineering evidence retained in the private canonical repository are development context, not runtime authority, and are excluded from source archives and Docker contexts.
-
-Detailed security design lives in `docs/07_SECURITY/`.
+Detailed security design lives in [`docs/07_SECURITY/`](docs/07_SECURITY/SECURITY_CONTROLS.md), including the [threat model](docs/07_SECURITY/THREAT_MODEL.md) and [prompt-injection defences](docs/07_SECURITY/PROMPT_INJECTION.md).

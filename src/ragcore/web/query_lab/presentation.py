@@ -96,11 +96,13 @@ _INDEX_CODES = frozenset(
 )
 _BACKEND_CODES = frozenset({"qdrant_unavailable", "backend_timeout"})
 _EMBEDDING_CODES = frozenset({"embedding_selection_unavailable", "embedding_provider_unavailable"})
+_VERSION_CODES = frozenset({"searchable_versions_unavailable"})
 _KNOWN_CODES = (
     _SCOPE_CODES
     | _INDEX_CODES
     | _BACKEND_CODES
     | _EMBEDDING_CODES
+    | _VERSION_CODES
     | frozenset({"no_active_embedding_profile"})
 )
 
@@ -202,6 +204,12 @@ def _degraded_guidance(trace: QueryLabTrace) -> RunGuidance:
             "candidates were discarded." + remainder
         )
         actions = [NextAction("Review profile activation", _PROFILES), *actions]
+    elif codes & _VERSION_CODES:
+        message = (
+            "PostgreSQL could not confirm which document versions are current, so no "
+            "candidate was shown rather than risk superseded or retired content. Production "
+            "search fails the same way." + remainder
+        )
     elif codes & _BACKEND_CODES:
         message = "A search backend was unavailable or timed out." + remainder
     else:
@@ -213,6 +221,7 @@ def _degraded_guidance(trace: QueryLabTrace) -> RunGuidance:
             _INDEX_CODES,
             _BACKEND_CODES,
             _EMBEDDING_CODES,
+            _VERSION_CODES,
             frozenset({"no_active_embedding_profile"}),
         )
     )

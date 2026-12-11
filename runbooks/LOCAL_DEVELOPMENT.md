@@ -21,15 +21,15 @@ Worker in a second terminal:
 uv run python -m ragcore.worker
 ```
 
-## Normal task cycle
+## Verify a change
 
 ```bash
-python scripts/backlog.py next
-python scripts/backlog.py start <task>
-# implementation
-bash scripts/codex_verify.sh  # PowerShell: .\scripts\codex_verify.ps1
-python scripts/backlog.py done <task> --evidence artifacts/evidence/<task>
+make verify   # CI contract, repository hygiene, Ruff, mypy and pytest
 ```
+
+On Windows, tests that use PostgreSQL need the Linux `ci` image (psycopg's
+async mode cannot use the default Proactor event loop); see
+`.github/workflows/ci.yml` for the clean-room invocation.
 
 ## Reset disposable state
 

@@ -155,6 +155,8 @@ def build_dependencies(
     )
     retrieval_pipeline = RetrievalPipeline(
         qdrant_client=qdrant_client,
+        # PostgreSQL decides which document versions may be cited (M11-07).
+        searchable_versions=PostgresDocumentRepository(session_factory),
         embedding_profile_store=embedding_profile_store,
         embedding_adapter_factory=embedding_adapter_factory,
         embedding_selection_resolver=selection_service,

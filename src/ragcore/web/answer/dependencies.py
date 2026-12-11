@@ -9,11 +9,11 @@ from fastapi import Depends, Form, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ragcore.api.v1.control.dependencies import ControlAPIProblem, get_principal
-from ragcore.application.answers import AnswerWorkspaceData, AnswerWorkspaceService
 from ragcore.application.auth import verify_csrf_token
 from ragcore.domain.auth import Session, principal_id_for_subject
 from ragcore.domain.authorization import Principal
 from ragcore.infrastructure.database.control import ControlPlaneRepository
+from ragcore.web.answer.workspace import AnswerWorkspaceData, AnswerWorkspaceService
 from ragcore.web.auth.dependencies import get_current_session
 
 

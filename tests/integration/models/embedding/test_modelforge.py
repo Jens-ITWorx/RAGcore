@@ -47,7 +47,7 @@ def response(item: EmbeddingProfile, vectors: list[list[float]]) -> dict[str, ob
         "request_id": str(uuid4()),
         "execution": {
             "cold": False,
-            "node": "Tower",
+            "node": "gpu-node-1",
             "residency": "warm",
             "load_count": 1,
             "timings": {
@@ -85,7 +85,7 @@ async def test_capability_first_batch_auth_space_and_correlation(tmp_path: Path)
     assert all(request.headers["authorization"].startswith("Bearer mf_") for request in seen)
     assert all(request.headers["x-correlation-id"].startswith("ragcore-") for request in seen)
     assert all(
-        b"model" not in request.content and b"Tower" not in request.content for request in seen
+        b"model" not in request.content and b"gpu-node-1" not in request.content for request in seen
     )
     assert evidence.total_ms >= evidence.gateway_round_trip_ms >= 0
     assert evidence.preparation_ms >= 0 and evidence.response_validation_ms >= 0

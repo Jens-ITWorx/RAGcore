@@ -103,10 +103,8 @@ blijven in beide gevallen ongemoeid tenzij `-v` wordt toegevoegd -- gebruik
 
 ### Upgrade
 
-Voor productie-upgrades gebruik je de deploy kit (`scripts/release_bundle.py`
-+ `scripts/unraid_release.sh`, beschreven in `RELEASE_DEPLOY.md` in deze map):
-verifieerbare installatie van één commit, backup, smoke-test en rollback.
-De stappen hieronder zijn de onderliggende handelingen.
+Elke productie-upgrade volgt dezelfde volgorde: backup, nieuwe images,
+migraties, smoke-test, en een bewaard rollbackpunt.
 
 ```bash
 # 1. Backup vóór elke upgrade (zie runbooks/BACKUP.md)

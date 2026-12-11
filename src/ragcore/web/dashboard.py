@@ -21,9 +21,10 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.exc import SQLAlchemyError
 
 from ragcore.api.v1.control.dependencies import get_control_application, get_principal
+from ragcore.application.authorization import AuthorizationService
 from ragcore.application.control.api import ControlPlaneApplication
 from ragcore.application.profiles import ActivationDecision
-from ragcore.domain.authorization import AuthorizationError, Principal
+from ragcore.domain.authorization import AuthorizationError, Permission, Principal, PrincipalType
 from ragcore.domain.control import Role
 from ragcore.web.shell import shell_context
 
@@ -154,6 +155,10 @@ async def dashboard(
             "profile_state": profile_state,
             "latest_decision": latest_decision,
             "is_platform_admin": is_platform_admin,
+            "can_answer": principal.principal_type is PrincipalType.HUMAN
+            and AuthorizationService().can(
+                principal, Permission.ANSWER, resource_workspace_id=principal.workspace_id
+            ),
         },
     )
 

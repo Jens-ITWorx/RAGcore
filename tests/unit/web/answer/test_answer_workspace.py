@@ -19,19 +19,19 @@ import pytest
 from ragcore.api.v1.answers.service import AnswerService
 from ragcore.api.v1.context.service import ContextExecutionRequest, ContextExecutionResult
 from ragcore.api.v1.search.service import AuthorizationInputs
-from ragcore.application.answers import (
-    AnswerOutcomeState,
-    AnswerWorkspaceData,
-    AnswerWorkspaceForbidden,
-    AnswerWorkspaceRequest,
-    AnswerWorkspaceService,
-)
 from ragcore.application.authorization import AuthorizationService
 from ragcore.application.retrieval.authorization import RetrievalAuthorizationService
 from ragcore.domain.authorization import PermissionDenied, Principal, PrincipalType
 from ragcore.domain.citations import Citation
 from ragcore.domain.control import Role, Scope, Workspace
 from ragcore.retrieval.context import ContextCandidate
+from ragcore.web.answer.workspace import (
+    AnswerOutcomeState,
+    AnswerWorkspaceData,
+    AnswerWorkspaceForbidden,
+    AnswerWorkspaceRequest,
+    AnswerWorkspaceService,
+)
 
 WORKSPACE = Workspace(uuid4(), "Answers workspace", "answers-workspace")
 OTHER_WORKSPACE = Workspace(uuid4(), "Other workspace", "other-workspace")

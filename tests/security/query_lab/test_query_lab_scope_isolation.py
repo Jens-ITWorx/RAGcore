@@ -178,6 +178,14 @@ async def _store() -> JsonEmbeddingProfileStore:
     return store
 
 
+class SearchableVersions:
+    def __init__(self, retired: frozenset[UUID]) -> None:
+        self.retired = retired
+
+    async def searchable_version_ids(self, version_ids) -> frozenset[UUID]:  # type: ignore[no-untyped-def]
+        return frozenset(version_ids) - self.retired
+
+
 class CountingExecutor:
     def __init__(self, inner: PipelineQueryLabExecutor) -> None:
         self.inner = inner
@@ -188,13 +196,16 @@ class CountingExecutor:
         return await self.inner.execute(request)
 
 
-async def _client(qdrant: FilterIgnoringQdrant) -> tuple[TestClient, CountingExecutor]:
+async def _client(
+    qdrant: FilterIgnoringQdrant, *, retired: frozenset[UUID] = frozenset()
+) -> tuple[TestClient, CountingExecutor]:
     principal = Principal(
         uuid4(), WORKSPACE_ID, PrincipalType.HUMAN, frozenset({Role.SPACE_MANAGER})
     )
     executor = CountingExecutor(
         PipelineQueryLabExecutor(
             qdrant_client=qdrant,
+            searchable_versions=SearchableVersions(retired),
             embedding_profile_store=await _store(),
             embedding_adapter_factory=_embedding_factory(),
         )
@@ -247,6 +258,21 @@ async def test_foreign_space_candidate_never_reaches_the_rendered_page() -> None
     assert "candidate_scope_mismatch" in response.text
     assert "outside your effective scope" in response.text
     assert OWN_TEXT in response.text
+
+
+async def test_retired_version_in_a_granted_space_never_reaches_the_page() -> None:
+    qdrant = FilterIgnoringQdrant(WORKSPACE_ID, SPACE_ID)
+    stale = UUID(str(qdrant.points[qdrant.foreign_id]["document_version_id"]))
+    client, executor = await _client(qdrant, retired=frozenset({stale}))
+    response = client.post(
+        "/admin/query-lab/run",
+        data={"query": "restart payment", "max_results": 5, "requested_space_ids": str(SPACE_ID)},
+    )
+    assert response.status_code == 200
+    assert executor.calls == 1
+    assert OWN_TEXT in response.text
+    assert str(stale) not in response.text
+    _assert_no_foreign_evidence(response.text, qdrant)
 
 
 async def test_foreign_workspace_candidate_never_reaches_the_rendered_page() -> None:

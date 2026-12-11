@@ -2,7 +2,6 @@
 .env
 .env.*
 !.env.example
-.mcp.json
 *.key
 *.pem
 *.p12
@@ -10,8 +9,26 @@
 secrets/
 credentials/
 
-# Local agent execution state; retained agent definitions remain intentional
+# Local development-agent context and task state (kept out of the public repo;
+# scripts/verify_repository.py fails if any of it is tracked)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+CODEX*.md
+CURRENT_STATE.md
+IMPLEMENT.md
+PLANS.md
+START_HERE.md
+VALIDATION_REPORT.md
+.agents/
+.codex/
 .claude/
+.cursor/
+.mcp*.json
+docs/ai/
+docs/superpowers/
+/plans/
+/artifacts/
 
 # Python
 .venv/
@@ -32,7 +49,6 @@ htmlcov/
 *.tar.gz
 /stitch_ragcore_control_plane/
 dist/
-!dist/README.md
 build/
 node_modules/
 .next/
@@ -60,9 +76,6 @@ blobs/
 parsed/
 tmp/
 backups/local/
-artifacts/evidence/*
-!artifacts/evidence/.gitkeep
-artifacts/task-packets/
 uv.lock.tmp
 
 # DevRunbook pilot: real per-run bearer token + parsed-artifact scratch,

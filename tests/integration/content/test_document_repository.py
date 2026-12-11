@@ -120,3 +120,54 @@ async def test_list_versions_returns_every_state_newest_first(db_engine: AsyncEn
     assert versions[0].id == second.id
 
     assert await documents.list_versions(uuid4()) == ()
+
+
+async def test_searchable_version_ids_admits_only_published_versions_of_live_documents(
+    db_engine: AsyncEngine,
+) -> None:
+    """M11-07: the one authority retrieval asks before citing a Qdrant point."""
+
+    factory = create_session_factory(db_engine)
+    documents = PostgresDocumentRepository(factory)
+    space_id = uuid4()
+
+    def _document() -> DocumentRecord:
+        return DocumentRecord(
+            id=uuid4(),
+            workspace_id=uuid4(),
+            space_id=space_id,
+            source_key=str(uuid4()),
+            external_id=f"page-{uuid4()}",
+            title="Wiki page",
+        )
+
+    def _version(document: DocumentRecord, state: DocumentVersionState, seed: str):
+        return DocumentVersionRecord(
+            id=uuid4(),
+            document_id=document.id,
+            source_fingerprint=seed * 64,
+            content_hash=seed * 64,
+            parser_version="text-v1",
+            chunk_profile_version="prose-v1",
+            state=state,
+        )
+
+    live, removed = _document(), _document()
+    for document in (live, removed):
+        await _register_source(factory, document)
+        await documents.create_document(document)
+    superseded = await documents.create_version(
+        _version(live, DocumentVersionState.SUPERSEDED, "a")
+    )
+    current = await documents.create_version(_version(live, DocumentVersionState.PUBLISHED, "b"))
+    failed = await documents.create_version(_version(live, DocumentVersionState.FAILED, "c"))
+    retired = await documents.create_version(_version(removed, DocumentVersionState.PUBLISHED, "d"))
+    await documents.mark_source_deleted(removed.id)
+
+    asked = {superseded.id, current.id, failed.id, retired.id, uuid4()}
+    assert await documents.searchable_version_ids(asked) == frozenset({current.id})
+    assert await documents.searchable_version_ids(set()) == frozenset()
+
+    # Re-presenting a deleted item does not resurrect its retired version.
+    await documents.reactivate_source(removed.id)
+    assert await documents.searchable_version_ids({retired.id}) == frozenset()

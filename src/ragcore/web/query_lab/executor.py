@@ -40,7 +40,11 @@ from ragcore.application.models.selection import (
     EmbeddingSelectionError,
     ResolvedEmbeddingSelection,
 )
-from ragcore.application.retrieval import CandidateSearchRequest, CandidateSearchService
+from ragcore.application.retrieval import (
+    CandidateSearchRequest,
+    CandidateSearchService,
+    SearchableVersionLookup,
+)
 from ragcore.application.retrieval.authorization import AuthorizedRetrievalScope
 from ragcore.domain.authorization import Principal
 from ragcore.domain.citations import Citation
@@ -153,6 +157,7 @@ class PipelineQueryLabExecutor:
         qdrant_client: AsyncQdrantClient,
         embedding_profile_store: JsonEmbeddingProfileStore,
         embedding_adapter_factory: EmbeddingAdapterFactory,
+        searchable_versions: SearchableVersionLookup,
         embedding_selection_resolver: ActiveEmbeddingSelectionProvider | None = None,
         sparse_encoder: SparseEncoder | None = None,
         answerability_thresholds: AnswerabilityThresholds = DEFAULT_ANSWERABILITY_THRESHOLDS,
@@ -166,6 +171,9 @@ class PipelineQueryLabExecutor:
         # with document titles and source names (human-first presentation);
         # absent in tests, never required for correctness.
         self._detail_lookup = detail_lookup
+        # Same authoritative version check as production retrieval (M11-07):
+        # Query Lab must not show superseded or retired content either.
+        self._searchable_versions = searchable_versions
         self._client = qdrant_client
         self._embedding_profile_store = embedding_profile_store
         self._embedding_adapter_factory = embedding_adapter_factory
@@ -282,7 +290,9 @@ class PipelineQueryLabExecutor:
             collection_name=selected_collection,
             validate_active_alias=resolved_selection is None,
         )
-        search_result = await CandidateSearchService(dense_backend, sparse_backend).search(
+        search_result = await CandidateSearchService(
+            dense_backend, sparse_backend, searchable_versions=self._searchable_versions
+        ).search(
             CandidateSearchRequest(
                 profile=collection_profile,
                 dense_query=dense_query,

@@ -1,6 +1,6 @@
 """M6-07: stored application/knowledge-space names must render as text, not HTML.
 
-`docs/ai` names have no character restriction beyond non-empty/length (see
+Stored names have no character restriction beyond non-empty/length (see
 `ragcore.domain.control.entities._require_name`), so an application or
 space could legitimately be named with HTML/script content. Query Lab's
 own candidate-text escaping is already tested

@@ -42,7 +42,11 @@ from ragcore.application.models.selection import (
     ResolvedEmbeddingSelection,
 )
 from ragcore.application.retrieval.authorization import AuthorizedRetrievalScope
-from ragcore.application.retrieval.candidates import CandidateSearchRequest, CandidateSearchService
+from ragcore.application.retrieval.candidates import (
+    CandidateSearchRequest,
+    CandidateSearchService,
+    SearchableVersionLookup,
+)
 from ragcore.domain.citations import Citation
 from ragcore.infrastructure.database.content.tables import documents as documents_table
 from ragcore.infrastructure.models.embedding_factory import (
@@ -222,12 +226,16 @@ class RetrievalPipeline:
         qdrant_client: AsyncQdrantClient,
         embedding_profile_store: JsonEmbeddingProfileStore,
         embedding_adapter_factory: EmbeddingAdapterFactory,
+        searchable_versions: SearchableVersionLookup,
         embedding_selection_resolver: ActiveEmbeddingSelectionProvider | None = None,
         sparse_encoder: SparseEncoder | None = None,
         collection_kind: CollectionKind = CollectionKind.DENSE,
         metrics: TelemetryMetrics | None = None,
     ) -> None:
         self._client = qdrant_client
+        # Required, not optional: a serving pipeline without the authoritative
+        # version check would cite superseded and retired content (M11-07).
+        self._searchable_versions = searchable_versions
         self._embedding_profile_store = embedding_profile_store
         self._embedding_adapter_factory = embedding_adapter_factory
         self._embedding_selection_resolver = embedding_selection_resolver
@@ -346,7 +354,9 @@ class RetrievalPipeline:
             collection_name=selected_collection,
             validate_active_alias=resolved_selection is None,
         )
-        search_result = await CandidateSearchService(dense_backend, sparse_backend).search(
+        search_result = await CandidateSearchService(
+            dense_backend, sparse_backend, searchable_versions=self._searchable_versions
+        ).search(
             CandidateSearchRequest(
                 profile=collection_profile,
                 dense_query=dense_query,

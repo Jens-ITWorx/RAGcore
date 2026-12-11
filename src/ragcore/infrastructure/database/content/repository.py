@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Collection, Mapping
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
@@ -468,6 +468,28 @@ class PostgresDocumentRepository:
                 .where(documents.c.id == document_id)
                 .values(source_deleted=False, updated_at=now)
             )
+
+    async def searchable_version_ids(self, version_ids: Collection[UUID]) -> frozenset[UUID]:
+        """Which of these versions retrieval may cite now (M11-07).
+
+        The same rule as ``list_searchable_versions``: published, and the
+        document not source-deleted. One indexed primary-key lookup.
+        """
+
+        wanted = list(dict.fromkeys(version_ids))
+        if not wanted:
+            return frozenset()
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(document_versions.c.id)
+                .join(documents, documents.c.id == document_versions.c.document_id)
+                .where(
+                    document_versions.c.id.in_(wanted),
+                    document_versions.c.state == DocumentVersionState.PUBLISHED.value,
+                    documents.c.source_deleted.is_(False),
+                )
+            )
+            return frozenset(row[0] for row in rows)
 
     async def list_searchable_versions(
         self, document_id: UUID

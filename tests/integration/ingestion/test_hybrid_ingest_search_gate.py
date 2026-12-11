@@ -166,6 +166,16 @@ class MemoryDocumentRepository:
     async def reactivate_source(self, document_id: UUID) -> None:
         raise AssertionError("not exercised by this gate")
 
+    async def searchable_version_ids(self, version_ids) -> frozenset[UUID]:  # type: ignore[no-untyped-def]
+        deleted = {document.id for document in self.documents if document.source_deleted}
+        return frozenset(
+            version_id
+            for version_id in version_ids
+            if (version := self.versions.get(version_id)) is not None
+            and version.state is DocumentVersionState.PUBLISHED
+            and version.document_id not in deleted
+        )
+
 
 class MemorySourceRegistry:
     """Enough of ``SourceRegistry`` for ingestion that no sync run owns.
@@ -437,6 +447,7 @@ async def test_upload_to_hybrid_search_gate(
                 settings=Settings(env="test", ollama_url="http://ollama:11434"),
                 http_client=embedding_client,
             ),
+            searchable_versions=repository,
         )
         executor = ProductionSearchExecutor(pipeline, _TitleLookup())  # type: ignore[arg-type]
 
@@ -539,6 +550,22 @@ async def test_upload_to_hybrid_search_gate(
             _search_request(broad_query, filters=SearchFilterData(source_ids=(uuid4(),)))
         )
         assert nothing.hits == ()
+
+        # M11-07: once PostgreSQL says the runbook's version is superseded,
+        # its points (still in Qdrant, payload still 'published') are never
+        # cited again, while the other documents stay retrievable.
+        stale_version = top.citation.document_version_id
+        repository.versions[stale_version] = replace(
+            repository.versions[stale_version], state=DocumentVersionState.SUPERSEDED
+        )
+        after = await executor.execute(_search_request("cycle breaker BRK-4417"))
+        assert after.degradation_codes == ()
+        assert stale_version not in {hit.citation.document_version_id for hit in after.hits}
+        assert all("BRK-4417" not in hit.text for hit in after.hits)
+        still = await executor.execute(
+            _search_request("CERT-8820", filters=SearchFilterData(source_ids=(SOURCE_B,)))
+        )
+        assert any("CERT-8820" in hit.text for hit in still.hits)
     finally:
         await qdrant_client.delete_collection(collection_name)
         await embedding_client.aclose()
@@ -617,6 +644,7 @@ async def test_pdf_upload_to_citation_gate(
                 settings=Settings(env="test", ollama_url="http://ollama:11434"),
                 http_client=embedding_client,
             ),
+            searchable_versions=repository,
         )
         executor = ProductionSearchExecutor(pipeline, _TitleLookup())  # type: ignore[arg-type]
         result = await executor.execute(_search_request("snapshot SNAP-9911 restore archive"))

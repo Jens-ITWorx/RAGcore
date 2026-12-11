@@ -179,11 +179,25 @@ class FixedSelectionResolver:
         return self.selected
 
 
+class SearchableVersions:
+    """PostgreSQL stand-in for M11-07's authoritative version gate."""
+
+    def __init__(self, *, searchable: bool = True, error: Exception | None = None) -> None:
+        self.searchable = searchable
+        self.error = error
+
+    async def searchable_version_ids(self, version_ids) -> frozenset:  # type: ignore[no-untyped-def]
+        if self.error is not None:
+            raise self.error
+        return frozenset(version_ids) if self.searchable else frozenset()
+
+
 def _pipeline(
     *,
     embedding_transport: httpx.MockTransport,
     store,
     metrics: TelemetryMetrics | None = None,
+    searchable_versions: SearchableVersions | None = None,
 ) -> RetrievalPipeline:
     client = httpx.AsyncClient(transport=embedding_transport, follow_redirects=False)
     return RetrievalPipeline(
@@ -194,6 +208,7 @@ def _pipeline(
             http_client=client,
         ),
         metrics=metrics,
+        searchable_versions=searchable_versions or SearchableVersions(),
     )
 
 
@@ -391,6 +406,7 @@ async def test_rest_search_uses_durable_route_and_collection_selection(
     qdrant = FakeQdrantClient(alias_target="rag_dense_hybrid_stale", payload=payload)
     pipeline = RetrievalPipeline(
         qdrant_client=qdrant,  # type: ignore[arg-type]
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store_for(profile),
         embedding_adapter_factory=create_embedding_adapter_factory(
             settings=settings,
@@ -443,6 +459,7 @@ async def test_search_executor_compiles_every_accepted_filter_into_the_qdrant_qu
     embedding_client = httpx.AsyncClient(transport=_embed_transport(), follow_redirects=False)
     pipeline = RetrievalPipeline(
         qdrant_client=client,  # type: ignore[arg-type]
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store(),
         embedding_adapter_factory=create_embedding_adapter_factory(
             settings=Settings(env="test", ollama_url="http://localhost:11434"),
@@ -505,6 +522,7 @@ async def test_pipeline_reports_when_a_ranked_hit_has_no_payload() -> None:
     embedding_client = httpx.AsyncClient(transport=_embed_transport(), follow_redirects=False)
     pipeline = RetrievalPipeline(
         qdrant_client=PayloadlessQdrantClient(),  # type: ignore[arg-type]
+        searchable_versions=SearchableVersions(),
         embedding_profile_store=await _activated_store(),
         embedding_adapter_factory=create_embedding_adapter_factory(
             settings=Settings(env="test", ollama_url="http://localhost:11434"),
@@ -524,3 +542,43 @@ async def test_pipeline_reports_when_a_ranked_hit_has_no_payload() -> None:
 
     assert result.hits == ()
     assert "payload_unavailable" in result.degradation_codes
+
+
+async def test_a_superseded_or_retired_version_never_becomes_a_hit() -> None:
+    # M11-07: Qdrant still holds the point with a published payload, but
+    # PostgreSQL says its version is no longer searchable.
+    pipeline = _pipeline(
+        embedding_transport=_embed_transport(),
+        store=await _activated_store(),
+        searchable_versions=SearchableVersions(searchable=False),
+    )
+    result = await ProductionSearchExecutor(pipeline, FakeTitleLookup()).execute(  # type: ignore[arg-type]
+        _search_request()
+    )
+    assert result.hits == ()
+
+
+async def test_context_never_contains_a_version_that_is_no_longer_searchable() -> None:
+    pipeline = _pipeline(
+        embedding_transport=_embed_transport(),
+        store=await _activated_store(),
+        searchable_versions=SearchableVersions(searchable=False),
+    )
+    result = await ProductionContextExecutor(pipeline, FakeQdrantClient()).execute(  # type: ignore[arg-type]
+        _context_request()
+    )
+    assert result.candidates == ()
+
+
+async def test_search_fails_closed_when_the_version_authority_is_unavailable() -> None:
+    pipeline = _pipeline(
+        embedding_transport=_embed_transport(),
+        store=await _activated_store(),
+        searchable_versions=SearchableVersions(error=RuntimeError("postgres unavailable")),
+    )
+    result = await ProductionSearchExecutor(pipeline, FakeTitleLookup()).execute(  # type: ignore[arg-type]
+        _search_request()
+    )
+    assert result.hits == ()
+    assert result.degraded is True
+    assert "searchable_versions_unavailable" in result.degradation_codes
